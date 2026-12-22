@@ -41,18 +41,19 @@ const CRAFT: Array[int] = [2, 1, 0, 3, 2, 0, 3, 1, 3, 1, 0, 2]
 const WAVE_NAMES: Array[String] = ["Shallows", "Deep", "Abyss"]
 const TAMED_NUMBER: Array[int] = [11, 14, 18]
 
-const CALM := 0
-const ROUGH := 1
-const STORM := 2
-const DIFFICULTY_NAMES: Array[String] = ["Calm", "Rough", "Storm"]
+const EASY := 0
+const MEDIUM := 1
+const HARD := 2
+const DIFFICULTY_NAMES: Array[String] = ["Easy", "Medium", "Hard"]
 
-## Indexed by difficulty, then by wave.
-const HAND_LIMIT: Array[int] = [9, 8, 7]
-const HEALTH: Array = [[18, 30, 44], [18, 30, 44], [18, 30, 44]]
-const STRIKE: Array = [[9, 14, 18], [9, 14, 18], [9, 14, 18]]
+## Difficulty is only this: how many beacon charges you start with, which is
+## also the most you can hold. The beasts are the same on every level.
+const CHARGES: Array[int] = [2, 1, 0]
 
-const START_CHARGES := 2
-const MAX_CHARGES := 2
+const HAND_LIMIT := 8
+## Indexed by wave: Shallows, Deep, Abyss.
+const HEALTH: Array[int] = [16, 30, 50]
+const STRIKE: Array[int] = [8, 13, 20]
 const PAIR_LIMIT := 10
 
 

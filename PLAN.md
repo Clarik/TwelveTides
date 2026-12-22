@@ -56,14 +56,14 @@ You must play something each turn. With an empty hand and no beacon charge, the 
 
 ### Beacon
 
-You start with two charges. Spend one before playing or before a strike to discard your hand and draw a full one.
+Charges are this game's jokers. You start with 2 on Easy, 1 on Medium and none on Hard. Spend one before playing or before a strike to discard your hand and draw a full one.
 
 ### Clean finish
 
 Bring a beast to exactly 0 and you choose one reward:
 
 - **Tame it.** It goes on top of your deck as a powerful card.
-- **Relight** one beacon charge, up to two.
+- **Relight** one beacon charge, up to the number you started with. If none are missing, the beast is tamed without asking.
 
 ### The twelve beasts
 
@@ -84,41 +84,43 @@ Three waves of four, in random order inside each wave. The trait is always shown
 | Abyss | The Bell Below | Locks one card in your hand each turn |
 | Abyss | The Undertow | Copies two traits from beasts you already beat |
 
-**Starting numbers, to be tuned:**
+**Numbers, tuned with the simulator (same on every difficulty; hand limit is always 8):**
 
 | Wave | Health | Strike | Value when tamed |
 | --- | --- | --- | --- |
-| Shallows | 18 | 9 | 11 |
-| Deep | 30 | 14 | 14 |
-| Abyss | 44 | 18 | 18 |
+| Shallows | 16 | 8 | 11 |
+| Deep | 30 | 13 | 14 |
+| Abyss | 50 | 20 | 18 |
 
 ### Modes
 
-- **Voyage:** a random run, on Calm, Rough or Storm. Difficulty changes hand limit (9, 8, 7) and beast strength.
+- **Voyage:** a random run on Easy (2 charges), Medium (1) or Hard (0).
 - **Daily voyage:** the date sets the shuffle, so it needs no internet.
 - **Records:** wins, streak, furthest beast, charges left at the end.
 
 ### Not in version 1
 
-Multiplayer, iPhone, online leaderboards, accounts, music.
+Multiplayer, iPhone, online leaderboards, accounts.
 
 ## 3. How it will be built
 
-**Flutter with ordinary widgets, no game engine.** Flutter's own docs call turn-based card games [well suited](https://docs.flutter.dev/resources/games-toolkit) to it. You already have Flutter 3.50.1, Java 21 and Android SDK 36, and this machine built a release APK of MyExpenses on 13 December.
+**Godot 4.8** (chosen 2026-12-23 instead of Flutter), with the Compatibility renderer so it runs on the widest range of phones.
 
 ```
 twelve-tides/
-  lib/engine/    rules only, no screen code
-  lib/data/      saved run, records, settings
-  lib/ui/        screens, cards, beasts, animation
-  tool/          balance simulator
+  engine/        rules only, no screen code
+  data/          saved run, settings
+  ui/            screens, cards, beasts, animation
+  audio/         music and sound effects, made by tool/
+  tool/          balance simulator, music maker
   test/
 ```
 
-- **Engine:** plain Dart. It takes a state and an action and returns a new state. The same seed always gives the same game, which makes bugs repeatable.
-- **Storage:** `shared_preferences`. The run saves after every action, so a phone call or closed app never loses it.
+- **Engine:** plain GDScript. It takes a state and an action and returns a new state. The same seed always gives the same game, which makes bugs repeatable.
+- **Storage:** local files. The run saves after every action, so a phone call or closed app never loses it.
 - **Offline:** the release app will not ask for internet permission at all.
 - **Art:** drawn in code as vector shapes, original to this game. No downloaded images.
+- **Music and sound:** composed and synthesised for this game by a script in `tool/`. No samples.
 - **Text:** bundled open-licence font.
 
 ### Screens (portrait, one-handed)
@@ -144,7 +146,9 @@ Each step ends with passing tests and its own commit.
 | 5 | Beast art, card motion, sound, vibration | Fits small and large phones, and large text. |
 | 6 | Final APK | Release build checked for permissions, then played on your phone in airplane mode. |
 
-**Balance targets for the bot:** about 50% wins on Calm, 25% on Rough, 10% on Storm. These are design goals, not measurements. A good human should beat the bot.
+**Measured with the bot (4,000 games each):** see `memory-bank/progress.md`. A good human should beat the bot on Hard.
+
+Added on 2026-12-23 at the user's request, so steps 3 and 5 are built together: attack animations, music, volume settings and a main menu.
 
 Step 3 comes early on purpose: if the game isn't fun with plain cards, we change the rules before spending effort on art.
 

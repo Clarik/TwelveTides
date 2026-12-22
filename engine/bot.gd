@@ -15,7 +15,7 @@ static func step(g: Game) -> bool:
 		Game.Phase.STRIKE:
 			return _strike(g)
 		Game.Phase.REWARD:
-			return g.choose_reward(g.charges >= Beasts.MAX_CHARGES or g.deck.size() + g.hand.size() < 14)
+			return g.choose_reward(g.charges >= g.max_charges() or g.deck.size() + g.hand.size() < 14)
 	return false
 
 
@@ -72,11 +72,15 @@ static func _score(g: Game, cards: Array[int]) -> float:
 	var turns_left := clampf(float(p.health_after) / 12.0, 1.0, 4.0)
 	s += minf(p.anchor, g.strike_now()) * 0.8 * turns_left
 	s -= p.strike * 0.9
-	var likely: float = p.cover + p.draw * 5.0
+	var safe := g.charges > 0
+	var likely: float = p.cover + p.draw * (5.0 if safe else 3.5)
 	if likely < p.strike:
-		s -= 1000.0
+		s -= 1000.0 - (likely - p.strike) * 5.0
 	elif p.cover < p.strike:
-		s -= 25.0
+		s -= 25.0 if safe else 45.0
+	if not safe:
+		# With no second chance, value what is left to pay the next strikes.
+		s += minf(p.cover + p.draw * 5.0 - p.strike, 30.0) * 0.5
 	# Leave the beast on a number we can finish exactly.
 	for c in g.hand:
 		if not cards.has(c) and Cards.number_of(c) == p.health_after:
@@ -136,5 +140,5 @@ static func random_step(g: Game, dice: RandomNumberGenerator) -> bool:
 				give.append(order.pop_at(dice.randi_range(0, order.size() - 1)))
 			return g.take_strike(give)
 		Game.Phase.REWARD:
-			return g.choose_reward(g.charges >= Beasts.MAX_CHARGES or dice.randf() < 0.5)
+			return g.choose_reward(g.charges >= g.max_charges() or dice.randf() < 0.5)
 	return false

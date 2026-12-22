@@ -61,7 +61,7 @@ func ints(a: Array) -> Array[int]:
 ## A fight against one beast with a known hand; every other card is in the deck.
 func fight(id: int, cards: Array, in_discard: Array = []) -> Game:
 	var g := Game.new()
-	g.start(7, Beasts.ROUGH)
+	g.start(7, Beasts.EASY)
 	var at := g.order.find(id)
 	g.tide = at
 	g._begin_fight()
@@ -88,11 +88,11 @@ func test_setup() -> void:
 	for level in 3:
 		var g := Game.new()
 		g.start(level + 1, level)
-		eq(g.hand.size(), Beasts.HAND_LIMIT[level], "hand size")
+		eq(g.hand.size(), Beasts.HAND_LIMIT, "hand size")
 		eq(g.hand.size() + g.deck.size(), 40, "forty cards")
 		for t in 12:
 			eq(Beasts.wave_of(g.order[t]), t / 4, "wave order")
-		eq(g.charges, 2, "charges")
+		eq(g.charges, [2, 1, 0][level], "charges: easy 2, medium 1, hard none")
 
 
 func test_harpoon_doubles() -> void:
@@ -212,8 +212,26 @@ func test_clean_finish() -> void:
 	eq(g.charges, 2, "charge back")
 	g = plain([c(H, 5), c(A, 10)])
 	g.health = 10
+	t = g.tide
 	g.play(ints([c(H, 5)]))
-	ok(not g.choose_reward(false), "can't go over two charges")
+	eq(g.tide, t + 1, "with full charges there is no choice to make")
+	eq(g.deck.back(), Cards.TAMED_BASE + Beasts.CRAB, "so the beast is tamed")
+
+
+func test_hard_has_no_second_chances() -> void:
+	var g := plain([c(H, 5), c(A, 10)])
+	g.difficulty = Beasts.HARD
+	g.charges = 0
+	ok(not g.refresh(), "no refresh")
+	g.health = 10
+	g.play(ints([c(H, 5)]))
+	eq(g.charges, 0, "a clean finish can't add a charge")
+	eq(g.tamed_count, 1, "it tames instead")
+	g = plain([c(H, 1), c(A, 5)])
+	g.difficulty = Beasts.HARD
+	g.charges = 0
+	g.play(ints([c(H, 1)]))
+	eq(g.phase, Game.Phase.LOST, "one bad strike ends it")
 
 
 func test_overkill_skips_reward_and_strike() -> void:
@@ -224,11 +242,12 @@ func test_overkill_skips_reward_and_strike() -> void:
 	eq(g.tide, t + 1, "straight to the next beast")
 	eq(g.phase, Game.Phase.PLAY, "no strike from a beaten beast")
 	ok(not g.deck.has(Cards.TAMED_BASE + Beasts.CRAB), "not tamed")
+	eq(g.hand.size(), 1, "no cards drawn between beasts")
 
 
 func test_last_beast_wins() -> void:
 	var g := Game.new()
-	g.start(3, Beasts.CALM)
+	g.start(3, Beasts.EASY)
 	g.tide = 11
 	g._begin_fight()
 	g.phase = Game.Phase.PLAY
@@ -331,7 +350,7 @@ func test_locked_card_can_be_discarded() -> void:
 func test_undertow() -> void:
 	for s in 60:
 		var g := Game.new()
-		g.start(s, Beasts.ROUGH)
+		g.start(s, Beasts.EASY)
 		g.tide = g.order.find(Beasts.UNDERTOW)
 		g._begin_fight()
 		eq(g.traits.size(), 2, "two traits")
@@ -359,7 +378,8 @@ func test_preview_matches_play() -> void:
 					copy.play(pick)
 					if p.beaten:
 						ok(copy.tide != before or copy.phase in [Game.Phase.REWARD, Game.Phase.WON], "beaten as promised")
-						eq(copy.phase == Game.Phase.REWARD or (copy.phase == Game.Phase.WON and p.clean), p.clean, "clean as promised")
+						var got_clean := copy.phase == Game.Phase.REWARD or copy.tamed_count > g.tamed_count
+						ok(got_clean == p.clean or copy.phase == Game.Phase.WON, "clean as promised")
 					elif copy.phase == Game.Phase.STRIKE:
 						eq(copy.health, p.health_after, "health as promised")
 						eq(copy.strike_now(), p.strike, "strike as promised")
@@ -426,7 +446,7 @@ func _random_games(first: int, count: int) -> void:
 			if seen.size() != 40 + g.tamed_count or g.deck.size() + g.hand.size() + g.discard.size() != 40 + g.tamed_count:
 				ok(false, "cards don't add up in seed %d" % s)
 				break
-			if g.hand.size() > Beasts.HAND_LIMIT[g.difficulty] or g.health < 0 or g.health > g.max_health or g.charges < 0 or g.charges > 2:
+			if g.hand.size() > Beasts.HAND_LIMIT or g.health < 0 or g.health > g.max_health or g.charges < 0 or g.charges > g.max_charges():
 				ok(false, "out of range in seed %d" % s)
 				break
 			if g.phase == Game.Phase.STRIKE and g.hand_total() < g.strike_now() and g.charges == 0:

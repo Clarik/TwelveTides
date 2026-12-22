@@ -9,7 +9,7 @@ enum Phase { PLAY, STRIKE, REWARD, WON, LOST }
 
 const SAVE_VERSION := 1
 
-var difficulty := Beasts.ROUGH
+var difficulty := Beasts.MEDIUM
 var phase: Phase = Phase.PLAY
 var deck: Array[int] = []      # the top card is the last one
 var hand: Array[int] = []
@@ -24,7 +24,7 @@ var turn := 1                  # turn number inside this fight
 var traits: Array[int] = []
 var last_crafts: Array[int] = []
 var locked := -1               # card held shut by The Bell Below
-var charges := Beasts.START_CHARGES
+var charges := 0
 var tamed_count := 0
 var turns_total := 0
 var refreshes_used := 0
@@ -35,6 +35,8 @@ var events: Array[Dictionary] = []
 var record_events := true
 ## Overridable by the simulator.
 var pair_limit := Beasts.PAIR_LIMIT
+var health_table: Array[int] = Beasts.HEALTH
+var strike_table: Array[int] = Beasts.STRIKE
 
 
 func start(game_seed: int, level: int) -> void:
@@ -49,7 +51,7 @@ func start(game_seed: int, level: int) -> void:
 		order.append_array(group)
 	hand.clear()
 	discard.clear()
-	charges = Beasts.START_CHARGES
+	charges = max_charges()
 	tamed_count = 0
 	turns_total = 0
 	refreshes_used = 0
@@ -71,7 +73,7 @@ func has_trait(id: int) -> bool:
 
 
 func hand_limit() -> int:
-	return Beasts.HAND_LIMIT[difficulty] - (1 if traits.has(Beasts.CHOIR) else 0)
+	return Beasts.HAND_LIMIT - (1 if traits.has(Beasts.CHOIR) else 0)
 
 
 ## The strike coming at the end of this turn, if `extra` more anchor were added.
@@ -93,6 +95,10 @@ func hand_total() -> int:
 
 func is_over() -> bool:
 	return phase == Phase.WON or phase == Phase.LOST
+
+
+func max_charges() -> int:
+	return Beasts.CHARGES[difficulty]
 
 
 func can_refresh() -> bool:
@@ -191,9 +197,9 @@ func play(cards: Array[int]) -> bool:
 		_draw(p.draw)
 	if p.anchor > 0:
 		weakened += p.anchor
-		_event("anchor", {"n": p.anchor})
+		_event("anchor", {"n": p.anchor, "strike": strike_now()})
 	health = p.health_after
-	_event("damage", {"n": p.damage})
+	_event("damage", {"n": p.damage, "health": health})
 	discard.append_array(cards)
 	last_crafts.assign(p.crafts)
 	turns_total += 1
@@ -245,13 +251,11 @@ func refresh() -> bool:
 func choose_reward(tame: bool) -> bool:
 	if phase != Phase.REWARD:
 		return false
-	if not tame and charges >= Beasts.MAX_CHARGES:
+	if not tame and charges >= max_charges():
 		return false
 	events.clear()
 	if tame:
-		deck.append(Cards.TAMED_BASE + beast())
-		tamed_count += 1
-		_event("tamed", {"beast": beast()})
+		_tame()
 	else:
 		charges += 1
 		_event("relit", {})
@@ -297,9 +301,9 @@ func _recall(n: int) -> void:
 func _begin_fight() -> void:
 	var id := beast()
 	var wave := Beasts.wave_of(id)
-	max_health = Beasts.HEALTH[difficulty][wave]
+	max_health = health_table[wave]
 	health = max_health
-	base_strike = Beasts.STRIKE[difficulty][wave]
+	base_strike = strike_table[wave]
 	weakened = 0
 	turn = 1
 	last_crafts.clear()
@@ -348,7 +352,7 @@ func _end_turn() -> void:
 	heal = mini(heal, max_health - health)
 	if heal > 0:
 		health += heal
-		_event("heal", {"n": heal})
+		_event("heal", {"n": heal, "health": health})
 	turn += 1
 	_begin_turn()
 
@@ -358,10 +362,19 @@ func _beaten(clean: bool) -> void:
 	if tide == order.size() - 1:
 		phase = Phase.WON
 		_event("won", {})
-	elif clean:
+	elif clean and charges < max_charges():
 		phase = Phase.REWARD
 	else:
+		# Nothing to relight, so a clean finish always tames.
+		if clean:
+			_tame()
 		_next_tide()
+
+
+func _tame() -> void:
+	deck.append(Cards.TAMED_BASE + beast())
+	tamed_count += 1
+	_event("tamed", {"beast": beast()})
 
 
 func _next_tide() -> void:

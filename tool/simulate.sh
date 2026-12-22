@@ -27,6 +27,6 @@ for f in pathlib.Path(sys.argv[1]).glob("*.txt"):
         t[k] = [a+b for a, b in zip(t[k], v)] if isinstance(v, list) else t[k]+v
 for lv in sorted(tot):
     t = tot[lv]; n = t["games"]
-    print(f"{['Calm','Rough','Storm'][lv]:6} win {100*t['wins']/n:5.1f}%  games {n:.0f}  stuck {t['stuck']:.0f}  turns/run {t['turns']/n:.1f}  lost by wave {[round(100*x/n) for x in t['lost_wave']]}%")
+    print(f"{['Easy','Medium','Hard'][lv]:6} win {100*t['wins']/n:5.1f}%  games {n:.0f}  stuck {t['stuck']:.0f}  turns/run {t['turns']/n:.1f}  lost by wave {[round(100*x/n) for x in t['lost_wave']]}%")
     print("       loss when faced: " + ", ".join(f"{a} {100*l/max(f,1):.0f}%" for a, l, f in zip(names, t["lost_to"], t["faced"])))
 P
