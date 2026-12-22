@@ -11,6 +11,12 @@ const L := Cards.LAMP
 const A := Cards.ANCHOR
 const B := Cards.BELL
 
+# One Shallows beast per craft: health 20, strike 10.
+const EEL := 2      # Harpoon
+const GULPER := 1   # Lamp
+const BARNACLE := 0 # Anchor
+const GULLS := 3    # Bell
+
 var checks := 0
 var failures := 0
 var current := ""
@@ -58,12 +64,14 @@ func ints(a: Array) -> Array[int]:
 	return out
 
 
-## A fight against one beast with a known hand; every other card is in the deck.
+## First fight, against a chosen beast, with a known hand. The rest is in the deck.
 func fight(id: int, cards: Array, in_discard: Array = []) -> Game:
 	var g := Game.new()
 	g.start(7, Beasts.EASY)
 	var at := g.order.find(id)
-	g.tide = at
+	g.order[at] = g.order[at / 4 * 4]
+	g.order[at / 4 * 4] = id
+	g.tide = at / 4 * 4
 	g._begin_fight()
 	g.hand = ints(cards)
 	g.discard = ints(in_discard)
@@ -71,178 +79,245 @@ func fight(id: int, cards: Array, in_discard: Array = []) -> Game:
 	for card in Cards.full_crew():
 		if not g.hand.has(card) and not g.discard.has(card):
 			g.deck.append(card)
-	g.health = 40
-	g.max_health = 40
-	g.base_strike = 10
-	g.locked = -1
-	g.phase = Game.Phase.PLAY
 	return g
-
-
-# A beast whose trait doesn't touch the four basic powers.
-func plain(cards: Array, in_discard: Array = []) -> Game:
-	return fight(Beasts.CRAB, cards, in_discard)
 
 
 func test_setup() -> void:
 	for level in 3:
 		var g := Game.new()
 		g.start(level + 1, level)
-		eq(g.hand.size(), Beasts.HAND_LIMIT, "hand size")
-		eq(g.hand.size() + g.deck.size(), 40, "forty cards")
+		eq(g.hand.size(), 8, "eight cards")
+		eq(g.deck.size(), 32, "the other thirty-two")
+		eq(g.charges, [2, 1, 0][level], "easy 2, medium 1, hard none")
 		for t in 12:
-			eq(Beasts.wave_of(g.order[t]), t / 4, "wave order")
-		eq(g.charges, [2, 1, 0][level], "charges: easy 2, medium 1, hard none")
+			eq(Beasts.wave_of(g.order[t]), t / 4, "waves in order")
+		for wave in 3:
+			var crafts := {}
+			for t in 4:
+				crafts[Beasts.CRAFT[g.order[wave * 4 + t]]] = true
+			eq(crafts.size(), 4, "one beast of each craft per wave")
+
+
+func test_beast_numbers() -> void:
+	for pair: Array in [[EEL, 20, 10], [5, 30, 15], [10, 40, 20]]:
+		var g := fight(pair[0], [c(L, 2)])
+		eq(g.health, pair[1], "health")
+		eq(g.strike_now(), pair[2], "strike")
+		eq(Cards.number_of(Cards.TAMED_BASE + pair[0]), pair[2], "worth its strike in hand")
 
 
 func test_harpoon_doubles() -> void:
-	var g := plain([c(H, 7), c(L, 10), c(A, 10)])
+	var g := fight(GULPER, [c(H, 7), c(A, 10)])
 	ok(g.play(ints([c(H, 7)])), "plays")
-	eq(g.health, 26, "14 damage")
-	eq(g.phase, Game.Phase.STRIKE, "strike follows")
+	eq(g.health, 6, "14 damage")
+	eq(g.phase, Game.Phase.STRIKE, "it strikes back")
 
 
 func test_lamp_draws_to_limit() -> void:
-	var g := plain([c(L, 3), c(A, 10)])
+	var g := fight(EEL, [c(L, 3), c(A, 10)])
 	g.play(ints([c(L, 3)]))
 	eq(g.hand.size(), 4, "drew three")
-	eq(g.health, 37, "3 damage")
-	g = plain([c(L, 9), c(A, 10), c(A, 9), c(A, 8), c(A, 7), c(A, 6)])
+	eq(g.health, 17, "3 damage")
+	g = fight(EEL, [c(L, 9), c(A, 10), c(A, 9), c(A, 8), c(A, 7), c(A, 6)])
 	g.play(ints([c(L, 9)]))
-	eq(g.hand.size(), 8, "stops at the hand limit")
+	eq(g.hand.size(), 8, "stops at eight")
 
 
-func test_anchor_lasts() -> void:
-	var g := plain([c(A, 4), c(H, 6), c(H, 1), c(L, 10)])
+func test_lamp_with_empty_deck() -> void:
+	var g := fight(EEL, [c(L, 5), c(A, 10)])
+	g.deck.clear()
+	g.play(ints([c(L, 5)]))
+	eq(g.hand.size(), 1, "nothing to draw, no reshuffle")
+
+
+func test_anchor_adds_up_and_lasts() -> void:
+	var g := fight(EEL, [c(A, 4), c(A, 3), c(H, 6), c(L, 10)])
 	g.play(ints([c(A, 4)]))
 	eq(g.strike_now(), 6, "strike lowered")
 	ok(g.take_strike(ints([c(H, 6)])), "exact cover is enough")
-	eq(g.strike_now(), 6, "still lowered next turn")
+	g.play(ints([c(A, 3)]))
+	eq(g.strike_now(), 3, "anchors add up")
 
 
-func test_anchor_to_zero_skips_strike() -> void:
-	var g := plain([c(A, 10), c(H, 1)])
+func test_anchor_resets_for_next_beast() -> void:
+	var g := fight(EEL, [c(A, 10), c(B, 10), c(L, 2)])
 	g.play(ints([c(A, 10)]))
-	eq(g.phase, Game.Phase.PLAY, "no strike to pay")
-	eq(g.turn, 2, "turn passed")
+	eq(g.phase, Game.Phase.PLAY, "nothing to pay at strike 0")
+	g.play(ints([c(B, 10)]))
+	eq(g.tide, 1, "next beast")
+	eq(g.strike_now(), 10, "full strength")
 
 
 func test_bell_before_lamp() -> void:
-	var g := plain([c(B, 4), c(L, 4), c(A, 10)], [c(H, 1), c(H, 2), c(H, 3)])
+	var g := fight(EEL, [c(B, 1), c(L, 6), c(A, 10)], [c(H, 1), c(H, 2), c(H, 3)])
 	g.deck.clear()
-	g.play(ints([c(B, 4), c(L, 4)]))
+	g.play(ints([c(B, 1), c(L, 6)]))
 	eq(g.hand.size(), 4, "drew the three cards the bell returned")
-	eq(g.discard.size(), 2, "only the played cards are discarded")
+	eq(g.discard.size(), 0, "discard emptied")
 
 
 func test_bell_goes_under_deck() -> void:
-	var g := plain([c(B, 2), c(A, 10)], [c(H, 1), c(H, 2)])
+	var g := fight(EEL, [c(B, 2), c(A, 10)], [c(H, 1), c(H, 2), c(H, 3)])
 	var top: int = g.deck.back()
+	var size := g.deck.size()
 	g.play(ints([c(B, 2)]))
 	eq(g.deck.back(), top, "top card unchanged")
-	ok(g.deck.slice(0, 2).has(c(H, 1)) and g.deck.slice(0, 2).has(c(H, 2)), "returned at the bottom")
+	eq(g.deck.size(), size + 2, "two cards back")
+	eq(g.discard.size(), 1, "one left behind")
+	ok(Cards.craft_of(g.deck[0]) == H and Cards.number_of(g.deck[0]) <= 3, "at the bottom")
 
 
-func test_pairs() -> void:
-	var g := plain([c(H, 4), c(A, 6), c(L, 5), c(A, 10)])
-	eq(g.play_problem(ints([c(H, 4), c(A, 6)])), "", "4 + 6 is allowed")
-	ok(g.play_problem(ints([c(A, 6), c(L, 5)])) != "", "6 + 5 is not")
-	ok(g.play_problem(ints([c(H, 4), c(H, 4)])) != "", "same card twice is not")
-	ok(g.play_problem(ints([])) != "", "nothing is not")
-	ok(g.play_problem(ints([c(B, 9)])) != "", "a card not in hand is not")
-	g.play(ints([c(H, 4), c(A, 6)]))
-	eq(g.health, 23, "combined 10, doubled; then the crab heals 3 as the turn ends")
-	eq(g.strike_now(), 0, "combined 10 anchor")
+func test_played_cards_stay_until_beaten() -> void:
+	var g := fight(GULPER, [c(H, 5), c(B, 9), c(A, 10), c(H, 8)])
+	g.play(ints([c(H, 5)]))
+	eq(g.discard.size(), 0, "still on the table")
+	eq(g.in_play.size(), 1, "in play")
+	g.take_strike(ints([c(A, 10)]))
+	g.play(ints([c(B, 9)]))
+	eq(g.tide, 0, "one health left")
+	eq(g.discard.size(), 0, "the bell returned only the card that paid the strike")
+	ok(g.deck.has(c(A, 10)) and not g.deck.has(c(H, 5)), "cards in play can't be returned")
+	g.phase = Game.Phase.PLAY
+	g.play(ints([c(H, 8)]))
+	eq(g.in_play.size(), 0, "table cleared")
+	eq(g.discard.size(), 4, "three played cards and the beast")
 
 
-func test_same_craft_pair_counts_once() -> void:
-	var g := plain([c(H, 4), c(H, 5), c(A, 10)])
-	g.play(ints([c(H, 4), c(H, 5)]))
-	eq(g.health, 22, "9 doubled once")
+func test_immunity() -> void:
+	var g := fight(EEL, [c(H, 7), c(A, 10)])
+	g.play(ints([c(H, 7)]))
+	eq(g.health, 13, "harpoon beast: not doubled, still hurts")
+	g = fight(GULPER, [c(L, 5), c(A, 10)])
+	g.play(ints([c(L, 5)]))
+	eq(g.hand.size(), 1, "lamp beast: no cards drawn")
+	eq(g.health, 15, "still hurts")
+	g = fight(BARNACLE, [c(A, 5), c(H, 10)])
+	g.play(ints([c(A, 5)]))
+	eq(g.strike_now(), 10, "anchor beast: strike unchanged")
+	g = fight(GULLS, [c(B, 5), c(H, 10)], [c(H, 1), c(H, 2)])
+	g.play(ints([c(B, 5)]))
+	eq(g.discard.size(), 2, "bell beast: nothing returned")
+
+
+func test_immunity_only_blocks_its_own_craft() -> void:
+	var g := fight(EEL, [c(H, 3), c(A, 3), c(L, 10)])
+	g.play(ints([c(H, 3), c(A, 3)]))
+	eq(g.health, 14, "6 damage, not doubled")
+	eq(g.strike_now(), 4, "anchor still works for the full 6")
+
+
+func test_sets() -> void:
+	var g := fight(EEL, [c(H, 3), c(A, 3), c(L, 3), c(B, 3), c(H, 5), c(A, 5), c(L, 6), c(B, 6)])
+	eq(g.play_problem(ints([c(H, 3), c(A, 3)])), "", "pair of 3s")
+	eq(g.play_problem(ints([c(H, 3), c(A, 3), c(L, 3)])), "", "three 3s")
+	ok(g.play_problem(ints([c(H, 3), c(A, 3), c(L, 3), c(B, 3)])) != "", "four 3s is 12")
+	eq(g.play_problem(ints([c(H, 5), c(A, 5)])), "", "pair of 5s is exactly 10")
+	ok(g.play_problem(ints([c(L, 6), c(B, 6)])) != "", "pair of 6s is 12")
+	ok(g.play_problem(ints([c(H, 3), c(H, 5)])) != "", "different numbers")
+	ok(g.play_problem(ints([c(H, 3), c(H, 3)])) != "", "same card twice")
+	ok(g.play_problem(ints([])) != "", "nothing")
+	ok(g.play_problem(ints([c(B, 9)])) != "", "not in hand")
+	g = fight(EEL, [c(H, 2), c(A, 2), c(L, 2), c(B, 2)])
+	eq(g.play_problem(g.hand), "", "four 2s")
+
+
+func test_set_uses_total_for_every_power() -> void:
+	var g := fight(GULLS, [c(L, 3), c(A, 3), c(H, 3), c(B, 10)])
+	g.play(ints([c(L, 3), c(A, 3), c(H, 3)]))
+	eq(g.health, 2, "9 doubled")
+	eq(g.strike_now(), 1, "9 anchor")
+	eq(g.hand.size(), 8, "9 lamp, up to the limit")
+
+
+func test_ones() -> void:
+	var g := fight(EEL, [c(L, 1), c(A, 1), c(B, 8), c(H, 2), c(A, 2)])
+	eq(g.play_problem(ints([c(L, 1)])), "", "alone")
+	eq(g.play_problem(ints([c(L, 1), c(B, 8)])), "", "with any card")
+	eq(g.play_problem(ints([c(L, 1), c(A, 1)])), "", "with another 1")
+	ok(g.play_problem(ints([c(L, 1), c(H, 2), c(A, 2)])) != "", "not added to a set")
+	g.hand.append(Cards.TAMED_BASE + GULPER)
+	eq(g.play_problem(ints([c(A, 1), Cards.TAMED_BASE + GULPER])), "", "with a tamed beast")
+	eq(g.preview(ints([c(A, 1), Cards.TAMED_BASE + GULPER])).attack, 11, "10 + 1")
+	g.play(ints([c(L, 1), c(B, 8)]))
+	eq(g.health, 11, "9 damage")
+
+
+func test_same_craft_counts_once() -> void:
+	var g := fight(GULPER, [c(H, 1), c(H, 8), c(A, 10)])
+	eq(g.preview(ints([c(H, 1), c(H, 8)])).damage, 18, "9 doubled once")
 
 
 func test_strike_rules() -> void:
-	var g := plain([c(H, 1), c(A, 5), c(L, 6), c(B, 3)])
+	var g := fight(GULPER, [c(H, 1), c(A, 5), c(L, 6), c(B, 3)])
 	g.play(ints([c(H, 1)]))
 	ok(not g.take_strike(ints([c(A, 5)])), "too little")
 	ok(not g.take_strike(ints([c(A, 5), c(A, 5)])), "same card twice")
 	eq(g.hand.size(), 3, "a refused discard changes nothing")
-	ok(g.take_strike(ints([c(A, 5), c(L, 6)])), "enough")
+	ok(g.take_strike(ints([c(A, 5), c(L, 6)])), "more than enough is fine")
 	eq(g.hand.size(), 1, "cards gone")
+	eq(g.discard.size(), 2, "to the discard pile")
 
 
-func test_lose_when_cannot_cover() -> void:
-	var g := plain([c(H, 1), c(A, 5)])
+func test_losing() -> void:
+	var g := fight(GULPER, [c(H, 1), c(A, 5)])
 	g.charges = 0
 	g.play(ints([c(H, 1)]))
-	eq(g.phase, Game.Phase.LOST, "light goes out")
-	g = plain([c(H, 1), c(A, 5)])
+	eq(g.phase, Game.Phase.LOST, "can't cover the strike")
+	g = fight(GULPER, [c(H, 1), c(A, 10)])
+	g.charges = 0
+	g.play(ints([c(H, 1)]))
+	g.take_strike(ints([c(A, 10)]))
+	eq(g.phase, Game.Phase.LOST, "no card left to play")
+	g = fight(GULPER, [c(H, 1), c(A, 10)])
+	g.play(ints([c(H, 1)]))
+	g.take_strike(ints([c(A, 10)]))
+	eq(g.phase, Game.Phase.PLAY, "an empty hand is fine with a charge left")
+
+
+func test_beacon() -> void:
+	var g := fight(GULPER, [c(H, 1), c(A, 5)])
 	g.play(ints([c(H, 1)]))
 	eq(g.phase, Game.Phase.STRIKE, "a charge gives a last chance")
-	ok(g.refresh(), "refresh during a strike")
-	eq(g.hand.size(), 8, "full hand")
-	eq(g.charges, 1, "charge spent")
+	ok(g.refresh(), "before taking the strike")
+	eq(g.hand.size(), 8, "eight new cards, even against a lamp beast")
+	ok(g.discard.has(c(A, 5)), "old hand discarded")
+	eq(g.phase, Game.Phase.STRIKE, "the strike still comes")
+	eq(g.charges, 1, "one left")
+	eq(g.charges_used, 1, "counted")
+	g = fight(GULPER, [c(L, 5), c(A, 5)])
+	ok(g.refresh(), "before playing")
+	eq(g.phase, Game.Phase.PLAY, "still your turn")
+	eq(g.health, 20, "beast untouched")
+	g.refresh()
+	ok(not g.refresh(), "only two")
+	var hard := Game.new()
+	hard.start(5, Beasts.HARD)
+	ok(not hard.refresh(), "none on hard")
 
 
-func test_lose_with_empty_hand() -> void:
-	var g := plain([c(A, 10)])
-	g.charges = 0
-	g.play(ints([c(A, 10)]))
-	eq(g.phase, Game.Phase.LOST, "no cards, no charges")
-	g = plain([c(A, 10)])
-	g.play(ints([c(A, 10)]))
-	eq(g.phase, Game.Phase.PLAY, "still alive with a charge")
+func test_beacon_keeps_immunity() -> void:
+	var g := fight(EEL, [c(L, 5)])
+	g.refresh()
+	eq(g.preview(ints([g.hand[0]])).blocked == H, Cards.craft_of(g.hand[0]) == H, "still immune")
 
 
 func test_clean_finish() -> void:
-	var g := plain([c(H, 5), c(A, 10)])
-	g.health = 10
-	g.charges = 1
-	g.play(ints([c(H, 5)]))
-	eq(g.phase, Game.Phase.REWARD, "exact zero offers a reward")
-	var t := g.tide
-	ok(g.choose_reward(true), "tame")
-	eq(g.deck.back(), Cards.TAMED_BASE + Beasts.CRAB, "on top of the deck")
-	eq(g.tide, t + 1, "next beast")
-	g = plain([c(H, 5), c(A, 10)])
-	g.health = 10
-	g.charges = 1
-	g.play(ints([c(H, 5)]))
-	ok(g.choose_reward(false), "relight")
-	eq(g.charges, 2, "charge back")
-	g = plain([c(H, 5), c(A, 10)])
-	g.health = 10
-	t = g.tide
-	g.play(ints([c(H, 5)]))
-	eq(g.tide, t + 1, "with full charges there is no choice to make")
-	eq(g.deck.back(), Cards.TAMED_BASE + Beasts.CRAB, "so the beast is tamed")
+	var g := fight(GULPER, [c(H, 10), c(A, 10)])
+	g.play(ints([c(H, 10)]))
+	eq(g.deck.back(), Cards.TAMED_BASE + GULPER, "exact damage puts it on top of the deck")
+	eq(g.clean_total, 1, "counted")
+	eq(g.phase, Game.Phase.PLAY, "no strike, straight on")
+	eq(g.tide, 1, "next beast")
+	eq(g.hand.size(), 1, "nothing drawn between beasts")
 
 
-func test_hard_has_no_second_chances() -> void:
-	var g := plain([c(H, 5), c(A, 10)])
-	g.difficulty = Beasts.HARD
-	g.charges = 0
-	ok(not g.refresh(), "no refresh")
-	g.health = 10
-	g.play(ints([c(H, 5)]))
-	eq(g.charges, 0, "a clean finish can't add a charge")
-	eq(g.tamed_count, 1, "it tames instead")
-	g = plain([c(H, 1), c(A, 5)])
-	g.difficulty = Beasts.HARD
-	g.charges = 0
-	g.play(ints([c(H, 1)]))
-	eq(g.phase, Game.Phase.LOST, "one bad strike ends it")
-
-
-func test_overkill_skips_reward_and_strike() -> void:
-	var g := plain([c(H, 6), c(A, 10)])
-	g.health = 10
-	var t := g.tide
-	g.play(ints([c(H, 6)]))
-	eq(g.tide, t + 1, "straight to the next beast")
-	eq(g.phase, Game.Phase.PLAY, "no strike from a beaten beast")
-	ok(not g.deck.has(Cards.TAMED_BASE + Beasts.CRAB), "not tamed")
-	eq(g.hand.size(), 1, "no cards drawn between beasts")
+func test_overkill() -> void:
+	var g := fight(GULPER, [c(H, 9), c(H, 8), c(A, 10)])
+	g.play(ints([c(H, 9)]))
+	g.phase = Game.Phase.PLAY
+	g.play(ints([c(H, 8)]))
+	ok(g.discard.has(Cards.TAMED_BASE + GULPER), "goes to the discard pile instead")
+	eq(g.phase, Game.Phase.PLAY, "a beaten beast doesn't strike")
 
 
 func test_last_beast_wins() -> void:
@@ -250,151 +325,39 @@ func test_last_beast_wins() -> void:
 	g.start(3, Beasts.EASY)
 	g.tide = 11
 	g._begin_fight()
-	g.phase = Game.Phase.PLAY
-	g.locked = -1
-	g.traits = ints([Beasts.KELP])
 	g.health = 1
 	g.play(ints([g.hand[0]]))
 	eq(g.phase, Game.Phase.WON, "won")
 
 
-func test_barnacle() -> void:
-	var g := fight(Beasts.BARNACLE, [c(H, 7), c(A, 10)])
-	g.play(ints([c(H, 7)]))
-	eq(g.health, 33, "not doubled")
-
-
-func test_gulper() -> void:
-	var g := fight(Beasts.GULPER, [c(L, 5), c(A, 10)])
-	g.play(ints([c(L, 5)]))
-	eq(g.hand.size(), 4, "half, rounded up")
-
-
-func test_eel() -> void:
-	var g := fight(Beasts.EEL, [c(A, 5), c(H, 10)])
-	g.play(ints([c(A, 5)]))
-	eq(g.strike_now(), 7, "half, rounded up")
-
-
-func test_gulls() -> void:
-	var g := fight(Beasts.GULLS, [c(B, 5), c(H, 10)], [c(H, 1), c(H, 2)])
-	g.play(ints([c(B, 5)]))
-	eq(g.discard.size(), 3, "nothing returned")
-	eq(g.health, 35, "still does damage")
-
-
-func test_healing() -> void:
-	for pair: Array in [[Beasts.CRAB, 3], [Beasts.KELP, 5]]:
-		var g := fight(pair[0], [c(L, 6), c(H, 10), c(A, 2)])
-		g.play(ints([c(L, 6)]))
-		eq(g.health, 34, "no healing before the strike")
-		g.take_strike(ints([c(H, 10)]))
-		eq(g.health, 34 + pair[1], "heals after it")
-		g = fight(pair[0], [c(L, 1), c(H, 10), c(A, 2)])
-		g.play(ints([c(L, 1)]))
-		g.take_strike(ints([c(H, 10)]))
-		eq(g.health, 40, "never above full")
-
-
-func test_ray() -> void:
-	var g := fight(Beasts.RAY, [c(H, 1), c(H, 10), c(A, 1)])
-	eq(g.strike_now(), 10, "turn 1")
-	g.turn = 3
-	eq(g.strike_now(), 15, "turn 3")
-	eq(g.preview(ints([c(A, 1)])).strike, 14, "anchors come off after the bonus")
-	g.turn = 4
-	eq(g.strike_now(), 10, "turn 4")
-
-
-func test_choir() -> void:
-	var g := fight(Beasts.CHOIR, [c(L, 10), c(H, 10)])
-	eq(g.hand_limit(), 7, "one lower")
-	g.play(ints([c(L, 10)]))
-	eq(g.hand.size(), 7, "draw respects it")
-
-
-func test_squid() -> void:
-	var g := fight(Beasts.SQUID, [c(H, 2), c(H, 3), c(H, 4), c(L, 10), c(A, 9)])
-	g.play(ints([c(H, 2)]))
-	eq(g.health, 36, "first harpoon works")
-	g.take_strike(ints([c(L, 10)]))
-	g.play(ints([c(H, 3)]))
-	eq(g.health, 33, "second in a row doesn't double")
-
-
-func test_pilot() -> void:
-	var g := fight(Beasts.PILOT, [c(H, 1), c(H, 10), c(A, 1)])
-	g.play(ints([c(H, 1)]))
-	g.take_strike(ints([c(H, 10)]))
-	eq(g.strike_now(), 12, "grew by two")
-
-
-func test_bell_below() -> void:
-	var g := fight(Beasts.BELL_BELOW, [c(H, 1), c(H, 10), c(A, 1)])
-	g._begin_turn()
-	ok(g.hand.has(g.locked), "locks a card in hand")
-	ok(g.play_problem(ints([g.locked])) != "", "locked card can't be played")
-	g.hand = ints([c(H, 1)])
-	g.locked = -1
-	g._begin_turn()
-	eq(g.locked, -1, "never locks your only card")
-
-
-func test_locked_card_can_be_discarded() -> void:
-	var g := fight(Beasts.BELL_BELOW, [c(H, 1), c(H, 10), c(A, 1)])
-	g.locked = c(H, 10)
-	g.play(ints([c(H, 1)]))
-	ok(g.take_strike(ints([c(H, 10)])), "covers a strike")
-
-
-func test_undertow() -> void:
+func test_preview_matches_play() -> void:
 	for s in 60:
 		var g := Game.new()
-		g.start(s, Beasts.EASY)
-		g.tide = g.order.find(Beasts.UNDERTOW)
-		g._begin_fight()
-		eq(g.traits.size(), 2, "two traits")
-		ok(g.traits[0] != g.traits[1], "different")
-		for t in g.traits:
-			ok(g.order.find(t) < g.tide, "from beaten beasts")
-
-
-func test_preview_matches_play() -> void:
-	for s in 300:
-		var g := Game.new()
 		g.start(s, s % 3)
-		var guard := 0
-		while not g.is_over() and guard < 400:
-			guard += 1
-			if g.phase == Game.Phase.PLAY and not g.hand.is_empty():
-				for card in g.hand:
-					var pick := ints([card])
-					if g.play_problem(pick) != "":
-						continue
+		while not g.is_over():
+			if g.phase == Game.Phase.PLAY:
+				for pick: Array[int] in g.legal_plays():
 					var p := g.preview(pick)
 					var copy := Game.new()
 					copy.from_dict(g.to_dict())
-					var before := copy.tide
 					copy.play(pick)
 					if p.beaten:
-						ok(copy.tide != before or copy.phase in [Game.Phase.REWARD, Game.Phase.WON], "beaten as promised")
-						var got_clean := copy.phase == Game.Phase.REWARD or copy.tamed_count > g.tamed_count
-						ok(got_clean == p.clean or copy.phase == Game.Phase.WON, "clean as promised")
-					elif copy.phase == Game.Phase.STRIKE:
+						ok(copy.tide == g.tide + 1 or copy.phase == Game.Phase.WON, "beaten as promised")
+						eq(copy.clean_total > g.clean_total, p.clean, "clean as promised")
+					else:
 						eq(copy.health, p.health_after, "health as promised")
 						eq(copy.strike_now(), p.strike, "strike as promised")
-						eq(copy.hand.size(), g.hand.size() - 1 + p.draw, "draw as promised")
-					break
+						eq(copy.hand.size(), g.hand.size() - pick.size() + p.draw, "draw as promised")
 			if not Bot.step(g):
 				ok(false, "bot stuck")
 				break
 
 
 func test_save_round_trip() -> void:
-	for s in 40:
+	for s in 60:
 		var g := Game.new()
 		g.start(s, s % 3)
-		for i in 9:
+		for i in s % 23:
 			if not g.is_over():
 				Bot.step(g)
 		var copy := Game.new()
@@ -407,15 +370,17 @@ func test_save_round_trip() -> void:
 
 func test_bad_saves_are_refused() -> void:
 	var g := Game.new()
-	ok(not g.from_dict({}), "empty")
-	var d := g.to_dict()
 	g.start(1, 1)
-	d = g.to_dict()
-	d.erase("hand")
-	ok(not g.from_dict(d), "missing part")
-	d = g.to_dict()
-	d.version = 99
-	ok(not g.from_dict(d), "other version")
+	var good := g.to_dict()
+	ok(not g.from_dict({}), "empty")
+	for change: Array in [["hand", null], ["version", 1], ["tide", 12], ["deck", "x"], ["phase", 9], ["order", [1, 2]], ["health", "full"], ["hand", [1, 1]]]:
+		var d := good.duplicate(true)
+		if change[1] == null:
+			d.erase(change[0])
+		else:
+			d[change[0]] = change[1]
+		ok(not g.from_dict(d), "bad %s" % change[0])
+	eq(g.to_dict(), good, "and the game is untouched")
 
 
 func test_same_seed_same_game() -> void:
@@ -440,16 +405,19 @@ func _random_games(first: int, count: int) -> void:
 				ok(false, "stuck in seed %d" % s)
 				break
 			var seen := {}
-			for pile: Array[int] in [g.deck, g.hand, g.discard]:
+			var count_all := 0
+			for pile: Array[int] in [g.deck, g.hand, g.discard, g.in_play]:
+				count_all += pile.size()
 				for card in pile:
 					seen[card] = true
-			if seen.size() != 40 + g.tamed_count or g.deck.size() + g.hand.size() + g.discard.size() != 40 + g.tamed_count:
+			var want := 40 + g.tide + (1 if g.phase == Game.Phase.WON else 0)
+			if seen.size() != want or count_all != want:
 				ok(false, "cards don't add up in seed %d" % s)
 				break
-			if g.hand.size() > Beasts.HAND_LIMIT or g.health < 0 or g.health > g.max_health or g.charges < 0 or g.charges > g.max_charges():
+			if g.hand.size() > 8 or g.health < 0 or g.health > g.max_health() or g.charges < 0:
 				ok(false, "out of range in seed %d" % s)
 				break
-			if g.phase == Game.Phase.STRIKE and g.hand_total() < g.strike_now() and g.charges == 0:
+			if g.phase == Game.Phase.STRIKE and g.total_of(g.hand) < g.strike_now() and g.charges == 0:
 				ok(false, "dead end in seed %d" % s)
 				break
 		ok(g.is_over(), "seed %d finishes" % s)

@@ -22,7 +22,7 @@ static func is_tamed(card: int) -> bool:
 
 static func number_of(card: int) -> int:
 	if card >= TAMED_BASE:
-		return Beasts.TAMED_NUMBER[Beasts.wave_of(card - TAMED_BASE)]
+		return Beasts.STRIKE[Beasts.wave_of(card - TAMED_BASE)]
 	return card % 32
 
 

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Plays many bot games and prints the win rate.
-## godot --headless --path . -s tool/simulate.gd -- games=1000 seed=1 level=1 pair=10
+## godot --headless --path . -s tool/simulate.gd -- games=1000 seed=1 level=1
 ## Several copies can run at once with different seeds; see tool/simulate.sh.
 
 const Game := preload("res://engine/game.gd")
@@ -9,17 +9,10 @@ const Beasts := preload("res://engine/beasts.gd")
 
 
 func _init() -> void:
-	var opt := {"games": 500, "seed": 1, "level": 1, "pair": Beasts.PAIR_LIMIT}
-	var tables := {"health": Beasts.HEALTH, "strike": Beasts.STRIKE}
+	var opt := {"games": 500, "seed": 1, "level": 1}
 	for a in OS.get_cmdline_user_args():
 		var kv := a.split("=")
-		if kv.size() == 2 and kv[0] in ["health", "strike"]:
-			# Try other numbers without editing beasts.gd: health=20,32,46
-			var row: Array[int] = []
-			for v in kv[1].split(","):
-				row.append(v.to_int())
-			tables[kv[0]] = row
-		elif kv.size() == 2 and opt.has(kv[0]):
+		if kv.size() == 2 and opt.has(kv[0]):
 			opt[kv[0]] = kv[1].to_int()
 	var wins := 0
 	var stuck := 0
@@ -32,9 +25,6 @@ func _init() -> void:
 	for i: int in opt.games:
 		var g := Game.new()
 		g.record_events = false
-		g.pair_limit = opt.pair
-		g.health_table = tables.health
-		g.strike_table = tables.strike
 		g.start(opt.seed * 1000003 + i, opt.level)
 		var steps := 0
 		while not g.is_over() and steps < 3000:

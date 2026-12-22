@@ -5,38 +5,29 @@ extends RefCounted
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
 
-enum Phase { PLAY, STRIKE, REWARD, WON, LOST }
+enum Phase { PLAY, STRIKE, WON, LOST }
 
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 
 var difficulty := Beasts.MEDIUM
 var phase: Phase = Phase.PLAY
 var deck: Array[int] = []      # the top card is the last one
 var hand: Array[int] = []
+var in_play: Array[int] = []   # played at this beast; discarded once it is beaten
 var discard: Array[int] = []
 var order: Array[int] = []     # beast ids in the order they arrive
 var tide := 0                  # index into order
 var health := 0
-var max_health := 0
-var base_strike := 0
-var weakened := 0              # total strike removed by anchors this fight
-var turn := 1                  # turn number inside this fight
-var traits: Array[int] = []
-var last_crafts: Array[int] = []
-var locked := -1               # card held shut by The Bell Below
+var shield := 0                # total strike removed by anchors this fight
 var charges := 0
-var tamed_count := 0
+var charges_used := 0
 var turns_total := 0
-var refreshes_used := 0
+var clean_total := 0
 var rng := RandomNumberGenerator.new()
 
-## What happened during the last action, for the screen to show.
+## What happened during the last action, for the screen to show in order.
 var events: Array[Dictionary] = []
 var record_events := true
-## Overridable by the simulator.
-var pair_limit := Beasts.PAIR_LIMIT
-var health_table: Array[int] = Beasts.HEALTH
-var strike_table: Array[int] = Beasts.STRIKE
 
 
 func start(game_seed: int, level: int) -> void:
@@ -50,16 +41,17 @@ func start(game_seed: int, level: int) -> void:
 		_shuffle(group)
 		order.append_array(group)
 	hand.clear()
+	in_play.clear()
 	discard.clear()
-	charges = max_charges()
-	tamed_count = 0
+	charges = Beasts.CHARGES[level]
+	charges_used = 0
 	turns_total = 0
-	refreshes_used = 0
+	clean_total = 0
 	tide = 0
+	phase = Phase.PLAY
 	events.clear()
 	_begin_fight()
-	_draw(hand_limit())
-	_begin_turn()
+	_draw(Beasts.HAND_LIMIT)
 
 
 # --- Questions -------------------------------------------------------------
@@ -68,27 +60,22 @@ func beast() -> int:
 	return order[tide]
 
 
-func has_trait(id: int) -> bool:
-	return traits.has(id)
+func beast_craft() -> int:
+	return Beasts.CRAFT[beast()]
 
 
-func hand_limit() -> int:
-	return Beasts.HAND_LIMIT - (1 if traits.has(Beasts.CHOIR) else 0)
+func max_health() -> int:
+	return Beasts.HEALTH[Beasts.wave_of(beast())]
 
 
-## The strike coming at the end of this turn, if `extra` more anchor were added.
+## What the beast will hit for, if `extra` more anchor were added.
 func strike_now(extra := 0) -> int:
-	var s := base_strike
-	if traits.has(Beasts.PILOT):
-		s += 2 * (turn - 1)
-	if traits.has(Beasts.RAY) and turn % 3 == 0:
-		s += ceili(s / 2.0)
-	return maxi(0, s - weakened - extra)
+	return maxi(0, Beasts.STRIKE[Beasts.wave_of(beast())] - shield - extra)
 
 
-func hand_total() -> int:
+func total_of(cards: Array[int]) -> int:
 	var t := 0
-	for c in hand:
+	for c in cards:
 		t += Cards.number_of(c)
 	return t
 
@@ -97,88 +84,77 @@ func is_over() -> bool:
 	return phase == Phase.WON or phase == Phase.LOST
 
 
-func max_charges() -> int:
-	return Beasts.CHARGES[difficulty]
-
-
 func can_refresh() -> bool:
-	return charges > 0 and (phase == Phase.PLAY or phase == Phase.STRIKE)
+	return charges > 0 and not is_over()
 
 
-## Why these cards can't be played, or "" if they can.
+## Why these cards can't be played together, or "" if they can.
 func play_problem(cards: Array[int]) -> String:
 	if phase != Phase.PLAY:
 		return "Not now"
 	if cards.is_empty():
 		return "Choose a card"
-	if cards.size() > 2:
-		return "Two cards at most"
-	for c in cards:
-		if not hand.has(c):
+	for i in cards.size():
+		if not hand.has(cards[i]):
 			return "Not in your hand"
-		if c == locked:
-			return "That card is locked this turn"
-	if cards.size() == 2:
-		if cards[0] == cards[1]:
-			return "Choose two different cards"
-		if Cards.number_of(cards[0]) + Cards.number_of(cards[1]) > pair_limit:
-			return "Two cards can add up to %d at most" % pair_limit
+		if cards.find(cards[i]) != i:
+			return "Choose different cards"
+	if cards.size() == 1:
+		return ""
+	var ones := 0
+	for c in cards:
+		if Cards.number_of(c) == 1:
+			ones += 1
+	if ones > 0:
+		return "" if cards.size() == 2 else "A 1 pairs with one other card"
+	for c in cards:
+		if Cards.number_of(c) != Cards.number_of(cards[0]):
+			return "Cards in a set need the same number"
+	if total_of(cards) > Beasts.SET_LIMIT:
+		return "A set can add up to %d at most" % Beasts.SET_LIMIT
 	return ""
+
+
+## Every legal play from the current hand.
+func legal_plays() -> Array:
+	var out: Array = []
+	var n := hand.size()
+	for mask in range(1, 1 << n):
+		var pick: Array[int] = []
+		for i in n:
+			if mask & (1 << i):
+				pick.append(hand[i])
+				if pick.size() > 4:
+					break
+		if pick.size() <= 4 and play_problem(pick) == "":
+			out.append(pick)
+	return out
 
 
 ## Exactly what a play would do. The play itself uses this same result.
 func preview(cards: Array[int]) -> Dictionary:
-	var number := 0
+	var attack := total_of(cards)
 	var crafts: Array[int] = []
+	var blocked := -1
 	for c in cards:
-		number += Cards.number_of(c)
 		var craft := Cards.craft_of(c)
-		if not crafts.has(craft):
+		if craft == beast_craft():
+			blocked = craft
+		elif not crafts.has(craft):
 			crafts.append(craft)
-	var damage := number
-	var anchor := 0
-	var recall := 0
-	var draw := 0
-	var silent: Array[int] = []
-	for craft in crafts:
-		if traits.has(Beasts.SQUID) and last_crafts.has(craft):
-			silent.append(craft)
-			continue
-		match craft:
-			Cards.HARPOON:
-				if traits.has(Beasts.BARNACLE):
-					silent.append(craft)
-				else:
-					damage = number * 2
-			Cards.LAMP:
-				draw = ceili(number / 2.0) if traits.has(Beasts.GULPER) else number
-			Cards.ANCHOR:
-				anchor = ceili(number / 2.0) if traits.has(Beasts.EEL) else number
-			Cards.BELL:
-				if traits.has(Beasts.GULLS):
-					silent.append(craft)
-				else:
-					recall = number
-	var left := hand.size() - cards.size()
-	recall = mini(recall, discard.size())
-	draw = clampi(mini(draw, hand_limit() - left), 0, deck.size() + recall)
-	var health_after := health - damage
-	var strike := strike_now(anchor)
-	var cover := hand_total() - number
+	var damage := attack * 2 if crafts.has(Cards.HARPOON) else attack
+	var anchor := attack if crafts.has(Cards.ANCHOR) else 0
+	var recall := mini(attack, discard.size()) if crafts.has(Cards.BELL) else 0
+	var room := Beasts.HAND_LIMIT - (hand.size() - cards.size())
+	var draw := clampi(mini(attack, room), 0, deck.size() + recall) if crafts.has(Cards.LAMP) else 0
+	var left := health - damage
 	return {
-		"number": number, "crafts": crafts, "silent": silent, "damage": damage,
+		"attack": attack, "crafts": crafts, "blocked": blocked, "damage": damage,
 		"anchor": anchor, "recall": recall, "draw": draw,
-		"health_after": maxi(0, health_after), "beaten": health_after <= 0,
-		"clean": health_after == 0, "strike": 0 if health_after <= 0 else strike,
-		"cover": cover,
+		"health_after": maxi(0, left), "beaten": left <= 0, "clean": left == 0,
+		"strike": 0 if left <= 0 else strike_now(anchor),
+		"cover": total_of(hand) - attack,
 	}
-
-
-func discard_total(cards: Array[int]) -> int:
-	var t := 0
-	for c in cards:
-		t += Cards.number_of(c)
-	return t
 
 
 # --- Actions ---------------------------------------------------------------
@@ -190,22 +166,24 @@ func play(cards: Array[int]) -> bool:
 	var p := preview(cards)
 	for c in cards:
 		hand.erase(c)
-	_event("play", {"cards": cards.duplicate(), "number": p.number})
+	in_play.append_array(cards)
+	turns_total += 1
+	_event("play", {"cards": cards.duplicate(), "attack": p.attack, "crafts": p.crafts, "blocked": p.blocked})
+	# Bell always comes before Lamp.
 	if p.recall > 0:
 		_recall(p.recall)
 	if p.draw > 0:
 		_draw(p.draw)
 	if p.anchor > 0:
-		weakened += p.anchor
+		shield += p.anchor
 		_event("anchor", {"n": p.anchor, "strike": strike_now()})
 	health = p.health_after
-	_event("damage", {"n": p.damage, "health": health})
-	discard.append_array(cards)
-	last_crafts.assign(p.crafts)
-	turns_total += 1
-	locked = -1
+	_event("damage", {"n": p.damage, "health": health, "doubled": p.crafts.has(Cards.HARPOON)})
 	if p.beaten:
 		_beaten(p.clean)
+	elif strike_now() == 0:
+		_event("held", {})
+		_check_play()
 	else:
 		phase = Phase.STRIKE
 		_check_strike()
@@ -213,53 +191,36 @@ func play(cards: Array[int]) -> bool:
 
 
 func take_strike(cards: Array[int]) -> bool:
-	if phase != Phase.STRIKE or discard_total(cards) < strike_now():
+	if phase != Phase.STRIKE or total_of(cards) < strike_now():
 		return false
-	var seen: Array[int] = []
-	for c in cards:
-		if not hand.has(c) or seen.has(c):
+	for i in cards.size():
+		if not hand.has(cards[i]) or cards.find(cards[i]) != i:
 			return false
-		seen.append(c)
 	events.clear()
 	for c in cards:
 		hand.erase(c)
 	discard.append_array(cards)
 	_event("struck", {"n": strike_now(), "cards": cards.duplicate()})
-	_end_turn()
+	phase = Phase.PLAY
+	_check_play()
 	return true
 
 
+## Spend a beacon charge: discard the whole hand and draw a new one.
 func refresh() -> bool:
 	if not can_refresh():
 		return false
 	events.clear()
 	charges -= 1
-	refreshes_used += 1
+	charges_used += 1
+	_event("refresh", {"cards": hand.duplicate()})
 	discard.append_array(hand)
 	hand.clear()
-	locked = -1
-	_event("refresh", {})
-	_draw(hand_limit())
+	_draw(Beasts.HAND_LIMIT)
 	if phase == Phase.STRIKE:
 		_check_strike()
 	else:
-		_lock_a_card()
 		_check_play()
-	return true
-
-
-func choose_reward(tame: bool) -> bool:
-	if phase != Phase.REWARD:
-		return false
-	if not tame and charges >= max_charges():
-		return false
-	events.clear()
-	if tame:
-		_tame()
-	else:
-		charges += 1
-		_event("relit", {})
-	_next_tide()
 	return true
 
 
@@ -281,7 +242,7 @@ func _shuffle(list: Array[int]) -> void:
 
 func _draw(n: int) -> void:
 	var drawn: Array[int] = []
-	while drawn.size() < n and not deck.is_empty() and hand.size() < hand_limit():
+	while drawn.size() < n and not deck.is_empty() and hand.size() < Beasts.HAND_LIMIT:
 		var c: int = deck.pop_back()
 		hand.append(c)
 		drawn.append(c)
@@ -299,36 +260,29 @@ func _recall(n: int) -> void:
 
 
 func _begin_fight() -> void:
-	var id := beast()
-	var wave := Beasts.wave_of(id)
-	max_health = health_table[wave]
-	health = max_health
-	base_strike = strike_table[wave]
-	weakened = 0
-	turn = 1
-	last_crafts.clear()
-	locked = -1
-	traits.clear()
-	if id == Beasts.UNDERTOW:
-		var beaten: Array[int] = order.slice(0, tide)
-		_shuffle(beaten)
-		traits.append(beaten[0])
-		traits.append(beaten[1])
+	health = max_health()
+	shield = 0
+	_event("arrive", {"beast": beast()})
+
+
+func _beaten(clean: bool) -> void:
+	var card := Cards.TAMED_BASE + beast()
+	if clean:
+		deck.append(card)
+		clean_total += 1
 	else:
-		traits.append(id)
-	_event("arrive", {"beast": id})
-
-
-func _begin_turn() -> void:
+		discard.append(card)
+	discard.append_array(in_play)
+	in_play.clear()
+	_event("beaten", {"beast": beast(), "clean": clean})
+	if tide == order.size() - 1:
+		phase = Phase.WON
+		_event("won", {})
+		return
+	tide += 1
 	phase = Phase.PLAY
-	_lock_a_card()
+	_begin_fight()
 	_check_play()
-
-
-func _lock_a_card() -> void:
-	if traits.has(Beasts.BELL_BELOW) and hand.size() > 1:
-		locked = hand[rng.randi_range(0, hand.size() - 1)]
-		_event("locked", {"card": locked})
 
 
 func _check_play() -> void:
@@ -337,50 +291,8 @@ func _check_play() -> void:
 
 
 func _check_strike() -> void:
-	if strike_now() == 0:
-		_end_turn()
-	elif hand_total() < strike_now() and charges == 0:
+	if total_of(hand) < strike_now() and charges == 0:
 		_lose()
-
-
-func _end_turn() -> void:
-	var heal := 0
-	if traits.has(Beasts.CRAB):
-		heal += 3
-	if traits.has(Beasts.KELP):
-		heal += 5
-	heal = mini(heal, max_health - health)
-	if heal > 0:
-		health += heal
-		_event("heal", {"n": heal, "health": health})
-	turn += 1
-	_begin_turn()
-
-
-func _beaten(clean: bool) -> void:
-	_event("beaten", {"beast": beast(), "clean": clean})
-	if tide == order.size() - 1:
-		phase = Phase.WON
-		_event("won", {})
-	elif clean and charges < max_charges():
-		phase = Phase.REWARD
-	else:
-		# Nothing to relight, so a clean finish always tames.
-		if clean:
-			_tame()
-		_next_tide()
-
-
-func _tame() -> void:
-	deck.append(Cards.TAMED_BASE + beast())
-	tamed_count += 1
-	_event("tamed", {"beast": beast()})
-
-
-func _next_tide() -> void:
-	tide += 1
-	_begin_fight()
-	_begin_turn()
 
 
 func _lose() -> void:
@@ -390,58 +302,54 @@ func _lose() -> void:
 
 # --- Saving ----------------------------------------------------------------
 
+const _LISTS: Array[String] = ["deck", "hand", "in_play", "discard", "order"]
+const _NUMBERS: Array[String] = ["difficulty", "phase", "tide", "health", "shield",
+	"charges", "charges_used", "turns_total", "clean_total"]
+
+
 func to_dict() -> Dictionary:
-	return {
-		"version": SAVE_VERSION, "difficulty": difficulty, "phase": phase,
-		"deck": deck.duplicate(), "hand": hand.duplicate(), "discard": discard.duplicate(),
-		"order": order.duplicate(), "tide": tide, "health": health, "weakened": weakened,
-		"turn": turn, "traits": traits.duplicate(), "last_crafts": last_crafts.duplicate(),
-		"locked": locked, "charges": charges, "tamed_count": tamed_count,
-		"turns_total": turns_total, "refreshes_used": refreshes_used,
-		"max_health": max_health, "base_strike": base_strike,
-		# 64-bit values go in as text: JSON numbers would lose digits.
-		"rng_seed": str(rng.seed), "rng_state": str(rng.state),
-	}
+	var d := {"version": SAVE_VERSION}
+	for key in _LISTS:
+		d[key] = (get(key) as Array).duplicate()
+	for key in _NUMBERS:
+		d[key] = get(key)
+	# 64-bit values go in as text: JSON numbers would lose digits.
+	d["rng_seed"] = str(rng.seed)
+	d["rng_state"] = str(rng.state)
+	return d
 
 
 ## Returns false and changes nothing if the data isn't a usable save.
 func from_dict(d: Dictionary) -> bool:
-	if int(d.get("version", 0)) != SAVE_VERSION:
+	if int(d.get("version", 0)) != SAVE_VERSION or not d.has("rng_seed") or not d.has("rng_state"):
 		return false
-	for key: String in to_dict():
-		if not d.has(key):
+	var seen := {}
+	for key in _LISTS:
+		if not d.get(key) is Array:
 			return false
-	for key in ["deck", "hand", "discard", "order", "traits", "last_crafts"]:
-		if not d[key] is Array:
+		for v: Variant in d[key]:
+			if not (v is float or v is int):
+				return false
+			if key != "order":
+				if seen.has(int(v)):
+					return false
+				seen[int(v)] = true
+	for key in _NUMBERS:
+		if not (d.get(key) is float or d.get(key) is int):
 			return false
-	if d.order.size() != 12 or int(d.tide) < 0 or int(d.tide) > 11:
+	if d.order.size() != 12 or int(d.tide) < 0 or int(d.tide) > 11 or int(d.phase) < 0 or int(d.phase) > Phase.LOST or int(d.difficulty) < 0 or int(d.difficulty) > 2:
 		return false
-	difficulty = clampi(int(d.difficulty), 0, 2)
-	phase = clampi(int(d.phase), 0, Phase.LOST) as Phase
-	_load_ints(deck, d.deck)
-	_load_ints(hand, d.hand)
-	_load_ints(discard, d.discard)
-	_load_ints(order, d.order)
-	_load_ints(traits, d.traits)
-	_load_ints(last_crafts, d.last_crafts)
-	tide = int(d.tide)
-	health = int(d.health)
-	max_health = int(d.max_health)
-	base_strike = int(d.base_strike)
-	weakened = int(d.weakened)
-	turn = int(d.turn)
-	locked = int(d.locked)
-	charges = int(d.charges)
-	tamed_count = int(d.tamed_count)
-	turns_total = int(d.turns_total)
-	refreshes_used = int(d.refreshes_used)
+	for v: Variant in d.order:
+		if int(v) < 0 or int(v) > 11:
+			return false
+	for key in _LISTS:
+		var list: Array[int] = get(key)
+		list.clear()
+		for v: Variant in d[key]:
+			list.append(int(v))
+	for key in _NUMBERS:
+		set(key, int(d[key]))
 	rng.seed = str(d.rng_seed).to_int()
 	rng.state = str(d.rng_state).to_int()
 	events.clear()
 	return true
-
-
-func _load_ints(into: Array[int], from: Array) -> void:
-	into.clear()
-	for v: Variant in from:
-		into.append(int(v))

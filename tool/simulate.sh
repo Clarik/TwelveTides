@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Win rates for all three difficulties, split over several processes.
-# Usage: tool/simulate.sh [games per difficulty] [pair limit]
+# Usage: tool/simulate.sh [games per difficulty]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-$HOME/.local/bin/godot}"
-GAMES="${1:-3000}"; PAIR="${2:-10}"; PARTS=4
+GAMES="${1:-3000}"; PARTS=4
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 pids=()
 for level in 0 1 2; do for part in $(seq "$PARTS"); do
-  "$GODOT" --headless --path . -s tool/simulate.gd -- "games=$((GAMES / PARTS))" "seed=$part" "level=$level" "pair=$PAIR" >"$out/$level-$part.txt" 2>&1 &
+  "$GODOT" --headless --path . -s tool/simulate.gd -- "games=$((GAMES / PARTS))" "seed=$part" "level=$level" >"$out/$level-$part.txt" 2>&1 &
   pids+=($!)
 done; done
 for p in "${pids[@]}"; do wait "$p"; done

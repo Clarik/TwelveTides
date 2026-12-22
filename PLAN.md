@@ -2,7 +2,7 @@
 
 Working title. A solo, offline card game for your own Android phone. Non-commercial, no store, no accounts, no ads.
 
-It is an original game in the style of Regicide: you fight a line of bosses with a hand of cards, and those same cards are your health. The name, world, bosses, art, rules text and several of the rules are its own.
+It is an original game in the style of Regicide: you fight a line of bosses with a hand of cards, and those same cards are your health. It plays by the same rules, but its name, world, bosses, art, music and wording are its own.
 
 Written 2026-12-23.
 
@@ -12,14 +12,6 @@ Written 2026-12-23.
 
 - In Regicide you play numbered cards at twelve bosses. A card's number is its damage and its suit is its power. You then discard cards to survive the boss's hit. ([official rules](https://www.regicidegame.com/site_files/33132/upload_files/RegicideRulesA4.pdf))
 - The appeal is one repeated choice: spend a strong card now, or keep it to absorb a hit.
-
-**What players say is weak, which this game should do better**
-
-| Complaint | Source | Our answer |
-| --- | --- | --- |
-| Very hard. One reviewer won 4 of nearly 50 runs. | [Meeple Mountain](https://www.meeplemountain.com/reviews/regicide-legacy/) | Three difficulty levels, tuned with a simulator |
-| If you stop drawing cards, you lose slowly with no way out. | [Dao of Board Gaming](https://daoofboardgaming.home.blog/2022/03/27/regicide) | Beacon charges can be earned back |
-| Nothing to aim for after the first few wins. | [Gameward Bound](https://gamewardbound.com/regicide-solo-first-impressions) | Bosses with their own traits, daily voyage, records |
 
 **Rights**
 
@@ -34,69 +26,41 @@ Written 2026-12-23.
 
 You keep the last lighthouse on the coast. Twelve sea beasts come in on twelve tides. Hold the light until morning.
 
+**The rules of play are the same as Regicide's official solo rules, at the user's request (2026-12-23).** Nothing is added or changed, except that the difficulty level sets how many jokers you start with. The name, world, beasts, art, music and all wording are this game's own.
+
 ### Your crew: 40 cards
 
-Four crafts, each numbered 1 to 10. Each craft has its own colour **and** shape, so it does not rely on colour alone.
+Four crafts, each numbered 1 to 10. Each craft has its own colour **and** shape.
 
-| Craft | Power, where N is the number played |
-| --- | --- |
-| Harpoon | Deals double damage |
-| Lamp | Draw N cards, up to your hand limit |
-| Anchor | Lowers this beast's strike by N for the rest of the fight |
-| Bell | Shuffles N random discarded cards back under the deck |
+| Craft | Same job as | Power at attack value N |
+| --- | --- | --- |
+| Harpoon | Clubs | Deals double damage |
+| Lamp | Diamonds | Draw N cards, up to 8 in hand |
+| Anchor | Spades | Lowers this beast's strike by N until it is beaten |
+| Bell | Hearts | Shuffles the discard pile and puts N cards under the deck |
 
 ### A turn
 
-1. **Play** one card, or any two cards that add up to 10 or less. With two cards, both powers use the combined number.
-2. **Powers** happen. Bell always goes before Lamp.
-3. **Damage** equal to the number played hits the beast.
-4. **Strike.** If the beast is still up, discard cards worth at least its strike. If you can't, the light goes out and the run ends.
+1. **Play** one card, a set of the same number adding up to 10 or less, or a 1 with any one other card.
+2. **Powers** happen at the combined value. Bell always goes before Lamp. A beast is immune to the power of its own craft, but not to the damage.
+3. **Damage** equal to the combined value.
+4. **Strike.** If the beast is still up, discard cards worth at least its strike. If you can't, the run ends.
 
-You must play something each turn. With an empty hand and no beacon charge, the run ends.
+Played cards stay on the table until the beast is beaten. A beast brought to exactly 0 goes on top of your deck; otherwise it goes to the discard pile. Either way it is worth its strike when you draw it. After beating a beast you go straight on to the next.
 
-### Beacon
+### Beacon charges: the jokers
 
-Charges are this game's jokers. You start with 2 on Easy, 1 on Medium and none on Hard. Spend one before playing or before a strike to discard your hand and draw a full one.
-
-### Clean finish
-
-Bring a beast to exactly 0 and you choose one reward:
-
-- **Tame it.** It goes on top of your deck as a powerful card.
-- **Relight** one beacon charge, up to the number you started with. If none are missing, the beast is tamed without asking.
+Discard your hand and draw 8, before playing or before a strike. Easy has 2, Medium 1, Hard 0.
 
 ### The twelve beasts
 
-Three waves of four, in random order inside each wave. The trait is always shown on screen.
+Three waves of four, one of each craft, in random order inside each wave.
 
-| Wave | Beast | Trait |
-| --- | --- | --- |
-| Shallows | Old Barnacle | Harpoons don't double |
-| Shallows | The Gulper | Lamps draw half |
-| Shallows | Slack Eel | Anchors work at half strength |
-| Shallows | The Gull Court | Bells return nothing |
-| Deep | Ferry Crab | Heals 3 after each strike |
-| Deep | Widow Ray | Every third strike is 50% stronger, with a warning |
-| Deep | The Drowned Choir | Hand limit is 1 lower |
-| Deep | Glass Squid | A craft used last turn has no power this turn |
-| Abyss | Mother Kelp | Heals 5 after each strike |
-| Abyss | The Blind Pilot | Strike grows by 2 each turn |
-| Abyss | The Bell Below | Locks one card in your hand each turn |
-| Abyss | The Undertow | Copies two traits from beasts you already beat |
-
-**Numbers, tuned with the simulator (same on every difficulty; hand limit is always 8):**
-
-| Wave | Health | Strike | Value when tamed |
+| Wave | Health | Strike | Beasts |
 | --- | --- | --- | --- |
-| Shallows | 16 | 8 | 11 |
-| Deep | 30 | 13 | 14 |
-| Abyss | 50 | 20 | 18 |
-
-### Modes
-
-- **Voyage:** a random run on Easy (2 charges), Medium (1) or Hard (0).
-- **Daily voyage:** the date sets the shuffle, so it needs no internet.
-- **Records:** wins, streak, furthest beast, charges left at the end.
+| Shallows | 20 | 10 | Old Barnacle, The Gulper, Slack Eel, The Gull Court |
+| Deep | 30 | 15 | Ferry Crab, Widow Ray, The Drowned Choir, Glass Squid |
+| Abyss | 40 | 20 | Mother Kelp, The Blind Pilot, The Bell Below, The Undertow |
 
 ### Not in version 1
 
@@ -139,8 +103,8 @@ Each step ends with passing tests and its own commit.
 
 | # | Step | Done when |
 | --- | --- | --- |
-| 1 | Project and rules engine | Every rule and all twelve traits have tests. No card is ever lost or duplicated across thousands of random games. |
-| 2 | Bot and balance | A simulator plays thousands of runs per difficulty in about a minute. Numbers tuned to the targets below. |
+| 1 | Project and rules engine | Every rule has tests. No card is ever lost or duplicated across thousands of random games. |
+| 2 | Bot and simulator | A bot plays thousands of runs per difficulty as a stress test. |
 | 3 | Playable table, **first APK** | You can play a full run on your phone with plain visuals. |
 | 4 | Save and resume, records, daily, guided fight | Closing the app mid-strike returns to the same moment. |
 | 5 | Beast art, card motion, sound, vibration | Fits small and large phones, and large text. |
@@ -163,11 +127,3 @@ Step 3 comes early on purpose: if the game isn't fun with plain cards, we change
 - **Newer Android rule.** Google now requires verified developers for apps installed outside the store. It started on 30 September 2026 in Brazil, Indonesia, Singapore and Thailand, and is due to go worldwide from 2027. Installing over USB with ADB still works for your own devices. ([Google's guide](https://developer.android.com/developer-verification/guides), [FAQ](https://support.google.com/android-developer-console/answer/16561738))
 - **Signing key.** The app gets its own key, kept out of the project's git history. Back it up. Without it, a new version can't install over the old one and your records would be lost.
 - **No emulator here.** I can test rules and screens on this machine, but touch feel, sound and vibration need your phone.
-
-## 6. Risks
-
-| Risk | Plan |
-| --- | --- |
-| Two-card plays may be too strong | The simulator tests limits of 8, 9 and 10 |
-| Some beast orders may be unwinnable | The simulator reports win rate by beast and by order |
-| Traits are hard to remember | Always on screen, and included in the move preview |
