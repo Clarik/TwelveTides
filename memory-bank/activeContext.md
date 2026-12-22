@@ -1,13 +1,21 @@
 # Active context
 
-Last update: 2026-12-23
+Last update: 2026-12-23, morning.
 
 ## Now
 
-Engine follows the official solo rules. Music and effects are made. Next: main menu, table screen with attack animations, settings with volume, then the APK.
+All screens work and are tested. Building the APK with `tool/build_apk.sh`.
+
+## Next steps
+
+1. Build and check the APK, commit, tell the user where it is and how to install it.
+2. Wait for the user's feedback from the phone: touch feel, sound, vibration, notch and speed can only be judged there.
 
 ## Decisions
 
-- The first version had its own rules (beast traits, any two cards up to 10, a reward choice). The user rejected that, so it was replaced. The old engine is in git history before the "official solo rules" commit.
+- Rules of play are the official solo rules. Never add or change one.
 - Played cards sit in `in_play` until the beast is beaten, so a Bell can't return them.
 - A beaten beast goes to the deck top on exact damage, else to the discard pile.
+- Art and music are original. The choir beast was redrawn because its masks looked like a famous horror mask.
+- The beacon button needs a second tap within 3 seconds, so a slip can't waste a charge.
+- Turns are saved before the animation plays, so closing the app never loses or repeats a move.

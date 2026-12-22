@@ -6,3 +6,7 @@
 - Same seed + same actions = same game. All randomness goes through `game.rng`.
 - Saves store the 64-bit random state as text, because JSON numbers lose digits.
 - Scripts load each other with `preload`, not `class_name`, so tests run without an editor import first.
+- `ui/table.gd` turns taps into engine actions, saves, then plays `game.events` back in order as animation (`_ev_*`). It never works out rules itself.
+- `ui/main.gd` owns the menu, all pop-up panels and moving between screens. `Store` (data/store.gd) and `Sound` (audio/sound.gd) are autoloads.
+- Colours only in `ui/palette.gd`, button and text styles only in `ui/theme.gd`. Beasts are drawn in `ui/beast_art.gd`, craft symbols in `ui/craft_icon.gd`.
+- Layout is 720 wide and grows with the screen. Every duration goes through `_d()` so "Fast animations" works everywhere.

@@ -1,0 +1,343 @@
+extends SceneTree
+## Plays the real screens by tapping. Run through test/run.sh, which adds
+## --fixed-fps so animations take simulated time instead of real time.
+## godot --headless --fixed-fps 30 --path . -s test/test_ui.gd -- size=720x1280
+
+const Game := preload("res://engine/game.gd")
+const Bot := preload("res://engine/bot.gd")
+const Cards := preload("res://engine/cards.gd")
+const Beasts := preload("res://engine/beasts.gd")
+
+var checks := 0
+var failures := 0
+var main: Control
+var store: Node
+var where := ""
+## The screens run in their own viewport, because a headless window has no size.
+var screen: SubViewport
+
+
+func _initialize() -> void:
+	var want := Vector2i(720, 1280)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("size="):
+			var p := a.substr(5).split("x")
+			want = Vector2i(p[0].to_int(), p[1].to_int())
+	screen = SubViewport.new()
+	# The same sums as the project's stretch settings: 720 x 1280, expanding.
+	var k := minf(want.x / 720.0, want.y / 1280.0)
+	screen.size = Vector2i((Vector2(want) / k).round())
+	screen.gui_embed_subwindows = true
+	root.add_child(screen)
+	await process_frame
+	store = root.get_node("Store")
+	store.folder = "user://uitest-%dx%d/" % [want.x, want.y]
+	DirAccess.make_dir_recursive_absolute(store.folder)
+	for f in ["voyage.json", "settings.json"]:
+		if FileAccess.file_exists(store.folder + f):
+			DirAccess.remove_absolute(store.folder + f)
+	store.music = 0.7
+	store.effects = 0.8
+	store.fast = false
+	store.last_level = 0
+	store.wins = [0, 0, 0]
+	store.voyages = [0, 0, 0]
+	main = load("res://ui/main.tscn").instantiate()
+	screen.add_child(main)
+	await wait(1.5)
+	ok(absf(main.size.x / main.size.y - float(want.x) / want.y) < 0.02, "screen shape %s for %s" % [main.size, want])
+	await menu_and_panels()
+	await whole_voyage(find_seed(0, true), 0, true)
+	await whole_voyage(find_seed(1, false), 1, false)
+	await whole_voyage(find_seed(2, false), 2, false)
+	await sail_again()
+	root.get_node("Sound").process_mode = Node.PROCESS_MODE_DISABLED
+	for p in root.get_node("Sound").get_children():
+		p.stop()
+	main.queue_free()
+	await wait(0.2)
+	print("ui %dx%d: %d checks, %d failures" % [want.x, want.y, checks, failures])
+	quit(1 if failures > 0 or checks < 500 else 0)
+
+
+# --- Tools -----------------------------------------------------------------
+
+func ok(cond: bool, what: String) -> void:
+	checks += 1
+	if not cond:
+		failures += 1
+		if failures < 25:
+			print("FAIL ", where, ": ", what)
+
+
+func wait(sec: float) -> void:
+	for i in ceili(sec * 30):
+		await process_frame
+
+
+func tap(at: Vector2) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = at
+		e.global_position = at
+		screen.push_input(e, true)
+		await process_frame
+
+
+func tap_on(c: Control) -> void:
+	await tap(c.get_global_rect().get_center())
+
+
+func button(text: String) -> Button:
+	var from: Node = main.panels.back() if not main.panels.is_empty() else main
+	for b: Button in from.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree() and b.text.begins_with(text):
+			return b
+	ok(false, "no button '%s'" % text)
+	return null
+
+
+func press(text: String) -> void:
+	var b := button(text)
+	if b:
+		await tap_on(b)
+
+
+## Everything visible stays on the screen and big enough to touch.
+func check_fits(node: Node, what: String) -> void:
+	var edge := Rect2(Vector2.ZERO, main.size).grow(1)
+	for c: Control in node.find_children("*", "Control", true, false):
+		if not c.is_visible_in_tree() or not (c is Label or c is Button or c is HSlider):
+			continue
+		var in_scroll := false
+		var p := c.get_parent()
+		while p and p != node:
+			in_scroll = in_scroll or p is ScrollContainer
+			p = p.get_parent()
+		if in_scroll:
+			ok(c.get_global_rect().position.x >= -1 and c.get_global_rect().end.x <= main.size.x + 1, "%s: '%s' runs off the side" % [what, c.get("text")])
+			continue
+		ok(edge.encloses(c.get_global_rect()), "%s: '%s' leaves the screen %s" % [what, c.get("text"), c.get_global_rect()])
+		if c is Button:
+			ok(c.size.y >= 74, "%s: '%s' is too small to tap" % [what, c.text])
+
+
+## A voyage the bot wins (or loses), so both endings get played.
+func find_seed(level: int, win: bool) -> int:
+	for s in range(1, 5000):
+		var g := Game.new()
+		g.start(s, level)
+		while not g.is_over():
+			Bot.step(g)
+		if (g.phase == Game.Phase.WON) == win and (win or g.tide >= 2):
+			return s
+	ok(false, "no suitable voyage found")
+	return 1
+
+
+# --- Tests -----------------------------------------------------------------
+
+func menu_and_panels() -> void:
+	where = "menu"
+	ok(not main.get_node("%Continue").visible, "nothing to continue yet")
+	ok(root.get_node("Sound").track == "menu", "menu music")
+	check_fits(main.get_node("Menu"), "menu")
+
+	where = "settings"
+	await press("Settings")
+	await wait(0.4)
+	check_fits(main.panels.back(), "settings")
+	var sliders: Array[Node] = main.panels.back().find_children("*", "HSlider", true, false)
+	ok(sliders.size() == 2, "two volume sliders")
+	for pair: Array in [[sliders[0], "music", "Music"], [sliders[1], "effects", "Effects"]]:
+		var r: Rect2 = pair[0].get_global_rect()
+		var bus := AudioServer.get_bus_index(pair[2])
+		await tap(r.position + r.size * Vector2(0.95, 0.5))
+		var loud := AudioServer.get_bus_volume_db(bus)
+		await tap(r.position + r.size * Vector2(0.3, 0.5))
+		ok(absf(store.get(pair[1]) - 0.3) < 0.06, "%s slider sets the volume (%s)" % [pair[1], store.get(pair[1])])
+		ok(AudioServer.get_bus_volume_db(bus) < loud - 6, "%s really gets quieter" % pair[1])
+		await tap(r.position + Vector2(1, r.size.y / 2))
+		ok(AudioServer.is_bus_mute(bus), "%s silent at zero" % pair[1])
+		await tap(r.position + r.size * Vector2(0.6, 0.5))
+		ok(not AudioServer.is_bus_mute(bus), "%s back on" % pair[1])
+	await press("Fast animations")
+	ok(store.fast, "fast animations on")
+	await press("Fast animations")
+	ok(not store.fast, "and off")
+	await press("Vibration")
+	await press("Vibration")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.folder + "settings.json"))
+	ok(absf(saved.music - store.music) < 0.001 and absf(saved.effects - store.effects) < 0.001, "volumes are saved")
+	await press("Done")
+	ok(main.panels.is_empty(), "closes")
+
+	where = "help"
+	await press("How to play")
+	await wait(0.4)
+	check_fits(main.panels.back(), "help")
+	await press("Got it")
+	ok(main.panels.is_empty(), "closes")
+
+	where = "levels"
+	await press("New voyage")
+	await wait(0.4)
+	check_fits(main.panels.back(), "levels")
+	for text in ["Easy: 2", "Medium: 1", "Hard: No"]:
+		button(text)
+	main.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	ok(main.panels.is_empty(), "the back button closes a panel")
+
+
+func settle() -> void:
+	for i in 900:
+		await process_frame
+		if main.table and not main.table.busy:
+			break
+	ok(not main.table.busy, "animations finish")
+	await wait(0.6)
+
+
+func check_table() -> void:
+	var t: Control = main.table
+	var g: Game = t.g
+	ok(t.views.size() == g.hand.size(), "%d cards shown, %d in hand" % [t.views.size(), g.hand.size()])
+	var rects: Array[Rect2] = []
+	var top: float = t.hint.get_global_rect().end.y
+	var bottom: float = t.act.get_global_rect().position.y
+	for c in g.hand:
+		if not t.views.has(c):
+			ok(false, "%s is missing" % Cards.label(c))
+			continue
+		var r: Rect2 = t.views[c].get_global_rect()
+		ok(r.position.x >= 0 and r.end.x <= main.size.x and r.position.y >= top - 1 and r.end.y <= bottom + 1, "%s is out of place: %s, between %d and %d" % [Cards.label(c), r, top, bottom])
+		ok(t.views[c].face_up and is_equal_approx(t.views[c].scale.x, 1), "%s is face up, full size" % Cards.label(c))
+		for other in rects:
+			ok(not r.grow(-1).intersects(other), "%s overlaps another card" % Cards.label(c))
+		rects.append(r)
+	ok(roundi(t.meter.health) == g.health, "health bar %s, really %d" % [t.meter.health, g.health])
+	ok(t.meter.strike == g.strike_now(), "strike %d, really %d" % [t.meter.strike, g.strike_now()])
+	ok(t.piles.deck == g.deck.size() and t.piles.discard == g.discard.size(), "piles %d and %d, really %d and %d" % [t.piles.deck, t.piles.discard, g.deck.size(), g.discard.size()])
+	var on_table: Array = t.piles.played.duplicate()
+	var in_play := g.in_play.duplicate()
+	on_table.sort()
+	in_play.sort()
+	ok(on_table == in_play, "cards on the table %s, really %s" % [on_table, in_play])
+	ok(t.beast.id == g.beast() and t.beast.visible, "the right beast is up")
+	ok(t.cards_layer.get_child_count() == g.hand.size(), "no stray cards (%d)" % t.cards_layer.get_child_count())
+	ok(t.space.size.y > 200, "room for the beast (%d)" % t.space.size.y)
+	check_fits(t.get_node("Safe"), "table")
+
+
+func whole_voyage(s: int, level: int, expect_win: bool) -> void:
+	where = "voyage %s seed %d" % [Beasts.DIFFICULTY_NAMES[level], s]
+	var g := Game.new()
+	g.start(s, level)
+	store.save_run(g)
+	main._open_table(g, true)
+	await wait(1.0)
+	await settle()
+	ok(root.get_node("Sound").track == "battle", "battle music")
+	var moves := 0
+	var used_beacon := false
+	while not g.is_over() and moves < 300:
+		moves += 1
+		check_table()
+		# Ask the bot what it would do, then do the same by tapping.
+		var plan := Game.new()
+		plan.from_dict(g.to_dict())
+		Bot.step(plan)
+		var first: Dictionary = plan.events[0]
+		var t: Control = main.table
+		if first.kind == "refresh":
+			await tap_on(t.beacon)
+			ok(g.charges == plan.charges + 1, "the first tap only asks")
+			await tap_on(t.beacon)
+			used_beacon = true
+		else:
+			if moves == 1:
+				ok(t.act.disabled, "can't attack with nothing chosen")
+				await tap_on(t.act)
+				ok(g.turns_total == 0, "and tapping it does nothing")
+			for c: int in first.cards:
+				await tap_on(t.views[c])
+			if moves == 1:  # changing your mind
+				var last: int = first.cards.back()
+				await tap_on(t.views[last])
+				ok(not t.chosen.has(last), "a second tap puts a card back")
+				await tap_on(t.views[last])
+			var picked: Array = t.chosen.duplicate()
+			var wanted: Array = first.cards.duplicate()
+			picked.sort()
+			wanted.sort()
+			ok(picked == wanted, "chose %s, wanted %s" % [picked, wanted])
+			await wait(0.2)
+			check_fits(t.get_node("Safe"), "choosing")
+			await tap_on(t.act)
+			# Taps during an animation must do nothing
+			for c: int in g.hand.slice(0, 2):
+				if t.views.has(c):
+					await tap_on(t.views[c])
+		if g.to_dict() != plan.to_dict():
+			print("  move %d, %s %s, now %s, planned %s" % [moves, first.kind, first.get("cards"), g.to_dict(), plan.to_dict()])
+		ok(g.to_dict() == plan.to_dict(), "tapping did what the engine planned")
+		if g.is_over():
+			break
+		await settle()
+		if moves == 4 or moves == 11:
+			await leave_and_return(g)
+			g = main.table.g
+			await settle()
+	ok(g.is_over(), "the voyage ends")
+	ok((g.phase == Game.Phase.WON) == expect_win, "with the expected ending")
+	for i in 600:
+		await process_frame
+		if not main.panels.is_empty():
+			break
+	await wait(0.5)
+	ok(not main.panels.is_empty(), "results appear")
+	check_fits(main.panels.back(), "results")
+	ok(store.load_run() == null, "a finished voyage can't be continued")
+	ok(store.voyages[level] >= 1 and (store.wins[level] == 1) == expect_win, "recorded")
+	if level == 0:
+		ok(used_beacon or g.charges_used == 0, "beacon used through its button")
+
+
+func leave_and_return(g: Game) -> void:
+	var before := g.to_dict()
+	main.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await wait(0.4)
+	ok(main.panels.size() == 1, "back opens the pause panel")
+	check_fits(main.panels.back(), "pause")
+	await press("Main menu")
+	await wait(1.0)
+	ok(main.table == null and main.get_node("Menu").visible, "back at the menu")
+	await press("Continue")
+	await wait(1.2)
+	ok(main.table != null, "voyage opens again")
+	ok(JSON.stringify(main.table.g.to_dict()) == JSON.stringify(before), "exactly where it stopped")
+
+
+func sail_again() -> void:
+	where = "sail again"
+	await press("Sail again")
+	await wait(1.2)
+	await settle()
+	ok(main.table.g.difficulty == 2 and main.table.g.tide == 0, "a new voyage on the same level")
+	check_table()
+	# Closing in the middle of an animation keeps the move
+	var c: int = main.table.g.hand[0]
+	await tap_on(main.table.views[c])
+	await tap_on(main.table.act)
+	ok(main.table.busy, "animation running")
+	var saved: Game = store.load_run()
+	if saved:
+		ok(JSON.stringify(saved.to_dict()) == JSON.stringify(main.table.g.to_dict()), "the move was saved at once")
+	else:
+		ok(main.table.g.is_over(), "no save only because it ended")
+	await wait(0.2)
+	main._to_menu()
+	await wait(1.0)
+	ok(main.table == null, "leaving mid-animation is safe")

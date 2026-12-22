@@ -1,10 +1,12 @@
 .godot/
 .import/
-build/
+build/*
 android/
 *.keystore
 *.jks
 export_credentials.cfg
 *.apk
 *.idsig
-shots/
+shots/*
+!shots/.gdignore
+!build/.gdignore

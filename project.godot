@@ -4,13 +4,18 @@ config_version=5
 [application]
 
 config/name="Twelve Tides"
-config/version="0.1.0"
+config/version="1.0.0"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 run/main_scene="res://ui/main.tscn"
 config/icon="res://assets/icon.png"
 boot_splash/bg_color=Color(0.055, 0.094, 0.141, 1)
 boot_splash/show_image=false
 config/quit_on_go_back=false
+
+[autoload]
+
+Store="*res://data/store.gd"
+Sound="*res://audio/sound.gd"
 
 [display]
 
@@ -22,6 +27,7 @@ window/handheld/orientation=1
 
 [rendering]
 
+anti_aliasing/quality/msaa_2d=2
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true

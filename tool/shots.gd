@@ -1,0 +1,163 @@
+extends SceneTree
+## Saves pictures of every screen to shots/. Needs a display.
+## godot --path . --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 60 -s tool/shots.gd -- size=720x1600 only=menu,play
+
+const Game := preload("res://engine/game.gd")
+const Cards := preload("res://engine/cards.gd")
+const Beasts := preload("res://engine/beasts.gd")
+
+var main: Control
+var v: SubViewport
+var tag := ""
+var only: PackedStringArray = []
+
+
+func _initialize() -> void:
+	var want := Vector2i(720, 1600)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("size="):
+			var p := a.substr(5).split("x")
+			want = Vector2i(p[0].to_int(), p[1].to_int())
+		if a.begins_with("only="):
+			only = a.substr(5).split(",")
+	tag = "%dx%d" % [want.x, want.y]
+	v = SubViewport.new()
+	v.size = want
+	v.msaa_2d = Viewport.MSAA_4X
+	v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(v)
+	await process_frame
+	var store := root.get_node("Store")
+	store.folder = "user://shots-%s-%s/" % [tag, "-".join(only)]
+	DirAccess.make_dir_recursive_absolute(store.folder)
+	store.clear_run()
+	main = load("res://ui/main.tscn").instantiate()
+	v.add_child(main)
+	await wait(1.6)
+	if want_part("menu"):
+		await shot("menu")
+		main._choose_level()
+		await wait(0.4)
+		await shot("levels")
+		main.close_panel()
+		main._settings()
+		await wait(0.4)
+		await shot("settings")
+		main.close_panel()
+		main._help()
+		await wait(0.4)
+		await shot("help")
+		main.close_panel()
+	if want_part("play"):
+		await fight(2, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(2, 3), c(1, 1), c(3, 10)], [c(2, 9)], "anchor", [0.30, 0.55, 0.95, 1.15])
+		await fight(4, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(1, 3), c(1, 1), 128 + 1], [c(0, 7)], "harpoon", [0.25, 0.62, 0.80, 0.95])
+	if want_part("strike"):
+		await strike()
+	if want_part("draw"):
+		await fight(9, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(3, 1), c(2, 10)], "immune", [0.5, 1.0])
+		await fight(8, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(1, 9)], "lamp", [0.55, 0.95, 1.3])
+	if want_part("end"):
+		await finish(true)
+		await finish(false)
+	for p in root.get_node("Sound").get_children():
+		p.stop()
+	quit()
+
+
+func want_part(p: String) -> bool:
+	return only.is_empty() or only.has(p)
+
+
+func c(craft: int, n: int) -> int:
+	return Cards.crew(craft, n)
+
+
+func wait(sec: float) -> void:
+	for i in ceili(sec * 60):
+		await process_frame
+
+
+func shot(name_: String) -> void:
+	await RenderingServer.frame_post_draw
+	v.get_texture().get_image().save_png("res://shots/%s-%s.png" % [tag, name_])
+
+
+## Opens the table on a made-up position.
+func position(id: int, hand: Array, health := -1) -> Game:
+	var g := Game.new()
+	g.start(4, 0)
+	var at := g.order.find(id)
+	g.tide = at
+	g._begin_fight()
+	if health > 0:
+		g.health = health
+	g.hand.assign(hand)
+	g.deck.clear()
+	g.discard.clear()
+	for card in Cards.full_crew():
+		if not g.hand.has(card):
+			if g.discard.size() < 9:
+				g.discard.append(card)
+			else:
+				g.deck.append(card)
+	main._open_table(g, false)
+	await wait(0.6)
+	while main.table == null or main.table.busy:
+		await process_frame
+	await wait(0.5)
+	return g
+
+
+func fight(id: int, hand: Array, play: Array, name_: String, times: Array) -> void:
+	await position(id, hand)
+	await shot(name_ + "-0")
+	for card: int in play:
+		main.table._on_card(card)
+	await wait(0.25)
+	await shot(name_ + "-1")
+	main.table._on_act()
+	var t := 0.0
+	for i in times.size():
+		await wait(times[i] - t)
+		t = times[i]
+		await shot("%s-%d" % [name_, i + 2])
+	while main.table.busy:
+		await process_frame
+
+
+func strike() -> void:
+	await position(6, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(2, 3), c(1, 10), c(3, 10)])
+	main.table._on_card(c(1, 4))
+	main.table._on_act()
+	while main.table.busy:
+		await process_frame
+	await wait(0.4)
+	main.table._on_card(c(2, 9))
+	main.table._on_card(c(3, 10))
+	await wait(0.2)
+	await shot("strike-0")
+	main.table._on_act()
+	for i in 6:
+		await wait([0.42, 0.14, 0.05, 0.06, 0.12, 0.2][i])
+		await shot("strike-%d" % (i + 1))
+
+
+func finish(win: bool) -> void:
+	var g := await position(8 if win else 9, [c(0, 7), c(1, 4)] if win else [c(0, 2), c(3, 1)], 14 if win else 40)
+	if win:
+		g.tide = 11
+		g.charges_used = 1
+		main.table._show_beast()
+	else:
+		g.charges = 0
+	main.table._on_card(g.hand[0])
+	main.table._on_act()
+	if win:
+		await wait(1.35)
+		await shot("tame")
+		await wait(1.6)
+		await shot("dawn")
+	while main.panels.is_empty():
+		await process_frame
+	await wait(0.5)
+	await shot("won" if win else "lost")

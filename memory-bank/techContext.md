@@ -11,3 +11,13 @@
 |---|---|
 | `test/run.sh` | Every test, in parallel |
 | `tool/simulate.sh 3000` | Bot win rates for all three difficulties |
+| `tool/build_apk.sh` | Builds, signs and checks `build/twelve-tides.apk` |
+| `tool/make_audio.sh` | Rebuilds the music and effects |
+| `godot --path . --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 60 --resolution 200x200 -s tool/shots.gd -- size=720x1600 only=menu` | Pictures of every screen in `shots/` (parts: menu, play, strike, draw, end; run them in parallel) |
+
+## Good to know
+
+- Signing key: `~/.config/twelve-tides/` (outside git). Updates only install over an app signed with the same key.
+- After adding an image, font or sound: `godot --headless --path . --import`.
+- UI tests run in a SubViewport because a headless window has no size, with `--fixed-fps` so animations don't take real time.
+- "resources still in use at exit" after a test is a cut-off animation, not a failure.

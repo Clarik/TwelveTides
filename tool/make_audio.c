@@ -258,7 +258,6 @@ static void effects(void) {
     b = make(2.00, 0); static const double part[6] = {1, 2.0, 2.4, 3.0, 4.2, 5.4}; for (int i = 0; i < 6; i++) glass(&b, 0, 62 + 12 * log2(part[i]), 0.55 / (i + 1), 0, 0.55 / sqrt(i + 1)); tick(&b, 0, 0.01, 0.3, 0); room(&b, 0.5, 0.78); save(&b, "bell", 0.62, 0);
     b = make(1.20, 0); growl(&b, 0, 1.0, 95, 52, 1); room(&b, 0.4, 0.75); save(&b, "roar", 0.75, 0);
     b = make(1.20, 0); drum(&b, 0.02, 40, 0.26, 1.3, 0); sweep(&b, 0, 1.0, 1800, 140, 0.35, 1.1, 0.06); growl(&b, 0, 0.35, 140, 60, 0.8); room(&b, 0.35, 0.72); save(&b, "strike", 0.95, 0);
-    b = make(1.00, 0); for (int i = 0; i < 4; i++) glass(&b, i * 0.08, 57 + i * 3, 0.4, 0, 0.2); sweep(&b, 0, 0.7, 300, 1200, 0.6, 0.3, 0.5); room(&b, 0.5, 0.75); save(&b, "heal", 0.50, 0);
     b = make(1.80, 0); static const int up[6] = {62, 66, 69, 74, 78, 81}; for (int i = 0; i < 6; i++) glass(&b, i * 0.085, up[i], 0.4, 0, 0.35); room(&b, 0.55, 0.8); save(&b, "tame", 0.65, 0);
     b = make(1.30, 0); sweep(&b, 0, 0.6, 250, 2400, 0.5, 0.8, 0.6); glass(&b, 0.35, 74, 0.5, 0, 0.35); glass(&b, 0.35, 81, 0.35, 0, 0.35); room(&b, 0.5, 0.78); save(&b, "beacon", 0.70, 0);
     b = make(1.60, 0); growl(&b, 0, 0.8, 70, 34, 0.7); sweep(&b, 0.1, 1.3, 900, 120, 0.4, 1, 0.2); for (int i = 0; i < 9; i++) glass(&b, 0.3 + i * 0.11, 60 + (i * 7) % 13, 0.12, 0, 0.03); room(&b, 0.4, 0.78); save(&b, "sink", 0.75, 0);
