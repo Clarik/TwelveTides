@@ -13,6 +13,8 @@ var failures := 0
 var main: Control
 var store: Node
 var where := ""
+## Start looking for voyages here, to play different ones: skip=5000
+var skip := 0
 ## The screens run in their own viewport, because a headless window has no size.
 var screen: SubViewport
 
@@ -20,6 +22,8 @@ var screen: SubViewport
 func _initialize() -> void:
 	var want := Vector2i(720, 1280)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("skip="):
+			skip = a.substr(5).to_int()
 		if a.begins_with("size="):
 			var p := a.substr(5).split("x")
 			want = Vector2i(p[0].to_int(), p[1].to_int())
@@ -31,7 +35,7 @@ func _initialize() -> void:
 	root.add_child(screen)
 	await process_frame
 	store = root.get_node("Store")
-	store.folder = "user://uitest-%dx%d/" % [want.x, want.y]
+	store.folder = "user://uitest-%dx%d-%d/" % [want.x, want.y, skip]
 	DirAccess.make_dir_recursive_absolute(store.folder)
 	for f in ["voyage.json", "settings.json"]:
 		if FileAccess.file_exists(store.folder + f):
@@ -126,7 +130,7 @@ func check_fits(node: Node, what: String) -> void:
 
 ## A voyage the bot wins (or loses), so both endings get played.
 func find_seed(level: int, win: bool) -> int:
-	for s in range(1, 5000):
+	for s in range(skip + 1, skip + 5000):
 		var g := Game.new()
 		g.start(s, level)
 		while not g.is_over():

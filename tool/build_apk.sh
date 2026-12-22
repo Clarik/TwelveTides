@@ -9,11 +9,12 @@ SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
 TOOLS="$SDK/build-tools/36.1.0"
 KEY="$HOME/.config/twelve-tides"
 if [ ! -f "$KEY/release.keystore" ]; then
-  mkdir -p "$KEY"; chmod 700 "$KEY"; umask 077
+  (umask 077
+  mkdir -p "$KEY"; chmod 700 "$KEY"
   python3 -c 'import secrets; print(secrets.token_urlsafe(24), end="")' > "$KEY/password.txt"
   keytool -genkeypair -keystore "$KEY/release.keystore" -storetype PKCS12 -alias twelvetides \
     -keyalg RSA -keysize 3072 -validity 20000 -dname "CN=Twelve Tides" \
-    -storepass:file "$KEY/password.txt" -keypass:file "$KEY/password.txt" 2>/dev/null
+    -storepass:file "$KEY/password.txt" -keypass:file "$KEY/password.txt" 2>/dev/null)
   echo "Made a new signing key in $KEY"
 fi
 export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEY/release.keystore"

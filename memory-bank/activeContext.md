@@ -4,12 +4,11 @@ Last update: 2026-12-23, morning.
 
 ## Now
 
-All screens work and are tested. Building the APK with `tool/build_apk.sh`.
+Version 1.0.0 is built: `build/twelve-tides.apk` (not in git; rebuild with `tool/build_apk.sh`).
 
 ## Next steps
 
-1. Build and check the APK, commit, tell the user where it is and how to install it.
-2. Wait for the user's feedback from the phone: touch feel, sound, vibration, notch and speed can only be judged there.
+1. Wait for the user's feedback from the phone: touch feel, sound, vibration, notch and speed can only be judged there.
 
 ## Decisions
 
@@ -19,3 +18,4 @@ All screens work and are tested. Building the APK with `tool/build_apk.sh`.
 - Art and music are original. The choir beast was redrawn because its masks looked like a famous horror mask.
 - The beacon button needs a second tap within 3 seconds, so a slip can't waste a charge.
 - Turns are saved before the animation plays, so closing the app never loses or repeats a move.
+- For every new APK, raise `version/code` in `export_presets.cfg`, or Android may refuse the update.

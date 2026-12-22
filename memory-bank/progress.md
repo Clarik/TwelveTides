@@ -4,7 +4,7 @@
 - [x] 2. Bot and simulator. Simple bot wins about 8% on Easy, 1% on Medium, 0.1% on Hard (2,000 games each). It is a weak player; the numbers are not tuned and must not be.
 - [x] Music (menu, battle, abyss) and 16 sound effects, made by `tool/make_audio.sh`.
 - [x] 3. Main menu, difficulty, table with attack animations, settings (music, effects, vibration, fast animations), how to play, results, save and resume. `test/test_ui.gd` plays whole voyages by tapping at three screen sizes: 7,110 checks each.
-- [ ] First APK built and checked
+- [x] First APK (1.0.0, about 30 MB, arm64, Android 7 or newer): signed, aligned, only the VIBRATE permission. Its unpacked contents run on this machine. Not yet run on a real phone.
 - [ ] The user has played it on their phone
 
 Ideas not asked for, so not built: daily voyage, guided first fight, records screen.
