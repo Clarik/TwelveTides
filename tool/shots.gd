@@ -5,6 +5,7 @@ extends SceneTree
 const Game := preload("res://engine/game.gd")
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
+const Layout := preload("res://ui/layout.gd")
 
 var main: Control
 var v: SubViewport
@@ -21,9 +22,10 @@ func _initialize() -> void:
 		if a.begins_with("only="):
 			only = a.substr(5).split(",")
 	tag = "%dx%d" % [want.x, want.y]
+	if want.x > want.y:  # a real window size, scaled as the game scales it
+		want = Layout.laid_out(want)
 	v = SubViewport.new()
 	v.size = want
-	v.msaa_2d = Viewport.MSAA_4X
 	v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(v)
 	await process_frame

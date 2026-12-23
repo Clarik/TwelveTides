@@ -9,7 +9,7 @@ for part in rules random0 random1 random2 random3; do
   timeout 170 "$GODOT" --headless --path . -s test/test_engine.gd -- "part=$part" >"$out/$part" 2>&1 & pids[$part]=$!
 done
 if [ -f test/test_ui.gd ]; then
-  for size in 720x1280 1080x2400 800x1280; do
+  for size in 720x1280 1080x2400 800x1280 1920x950 1366x650; do
     timeout 170 "$GODOT" --headless --audio-driver Dummy --fixed-fps 30 --path . -s test/test_ui.gd -- "size=$size" >"$out/ui-$size" 2>&1 & pids[ui-$size]=$!
   done
 fi

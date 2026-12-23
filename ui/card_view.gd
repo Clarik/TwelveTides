@@ -33,6 +33,7 @@ var _font: Font = preload("res://assets/fonts/IBMPlexSans-Medium.ttf")
 
 func _init() -> void:
 	focus_mode = Control.FOCUS_NONE
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 
 func setup(id: int, s: Vector2) -> void:

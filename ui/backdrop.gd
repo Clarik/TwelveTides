@@ -91,7 +91,7 @@ func _lighthouse(base: Vector2, hy: float) -> void:
 
 func _wave(y: float, amp: float, speed: float, length: float, color: Color, bottom: float) -> void:
 	var p := PackedVector2Array()
-	var steps := 56
+	var steps := maxi(56, int(size.x / 13))
 	for i in steps + 1:
 		var x := size.x * i / steps
 		p.append(Vector2(x, y + sin(x / length * TAU + t * speed) * amp + sin(x / length * 2.3 * TAU - t * speed * 1.4) * amp * 0.35))

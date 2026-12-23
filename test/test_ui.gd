@@ -7,6 +7,7 @@ const Game := preload("res://engine/game.gd")
 const Bot := preload("res://engine/bot.gd")
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
+const Layout := preload("res://ui/layout.gd")
 
 var checks := 0
 var failures := 0
@@ -17,6 +18,7 @@ var where := ""
 var skip := 0
 ## The screens run in their own viewport, because a headless window has no size.
 var screen: SubViewport
+var shape := Vector2i.ZERO
 
 
 func _initialize() -> void:
@@ -28,9 +30,8 @@ func _initialize() -> void:
 			var p := a.substr(5).split("x")
 			want = Vector2i(p[0].to_int(), p[1].to_int())
 	screen = SubViewport.new()
-	# The same sums as the project's stretch settings: 720 x 1280, expanding.
-	var k := minf(want.x / 720.0, want.y / 1280.0)
-	screen.size = Vector2i((Vector2(want) / k).round())
+	shape = want
+	screen.size = Layout.laid_out(want)
 	screen.gui_embed_subwindows = true
 	root.add_child(screen)
 	await process_frame
@@ -48,6 +49,7 @@ func _initialize() -> void:
 	store.voyages = [0, 0, 0]
 	main = load("res://ui/main.tscn").instantiate()
 	screen.add_child(main)
+	main.on_phone = want.y > want.x
 	await wait(1.5)
 	ok(absf(main.size.x / main.size.y - float(want.x) / want.y) < 0.02, "screen shape %s for %s" % [main.size, want])
 	await menu_and_panels()
@@ -76,6 +78,15 @@ func ok(cond: bool, what: String) -> void:
 
 func wait(sec: float) -> void:
 	for i in ceili(sec * 30):
+		await process_frame
+
+
+func key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.pressed = down
+		screen.push_input(e, true)
 		await process_frame
 
 
@@ -171,8 +182,12 @@ func menu_and_panels() -> void:
 	ok(store.fast, "fast animations on")
 	await press("Fast animations")
 	ok(not store.fast, "and off")
-	await press("Vibration")
-	await press("Vibration")
+	if main.on_phone:
+		await press("Vibration")
+		await press("Vibration")
+	else:
+		for b: Button in main.panels.back().find_children("*", "Button", true, false):
+			ok(not b.text.begins_with("Vibration"), "no vibration setting on a computer")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.folder + "settings.json"))
 	ok(absf(saved.music - store.music) < 0.001 and absf(saved.effects - store.effects) < 0.001, "volumes are saved")
 	await press("Done")
@@ -290,6 +305,8 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 		if g.is_over():
 			break
 		await settle()
+		if moves == 3 or moves == 8:
+			await resize_and_back(moves == 8)
 		if moves == 4 or moves == 11:
 			await leave_and_return(g)
 			g = main.table.g
@@ -309,8 +326,30 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 		ok(used_joker or g.jokers_used == 0, "joker used through its button")
 
 
+## Dragging the window to another shape, still or in the middle of an animation.
+func resize_and_back(moving: bool) -> void:
+	for other in [Vector2i(1920, 950), Vector2i(1000, 1000), Vector2i(720, 1280), shape]:
+		if moving and not main.table.g.is_over() and main.table.g.phase == Game.Phase.PLAY:
+			main.table.busy = true
+			main.table.beast.hit(0.2, 0.3)
+			screen.size = Layout.laid_out(other)
+			await wait(0.4)
+			main.table.busy = false
+			main.table._after()
+		else:
+			screen.size = Layout.laid_out(other)
+		await wait(0.6)
+		check_table()
+
+
 func leave_and_return(g: Game) -> void:
 	var before := g.to_dict()
+	await key(KEY_ESCAPE)
+	await wait(0.4)
+	ok(main.panels.size() == 1, "Esc opens the pause panel")
+	await key(KEY_ESCAPE)
+	await wait(0.2)
+	ok(main.panels.is_empty() and main.table != null, "and closes it")
 	main.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await wait(0.4)
 	ok(main.panels.size() == 1, "back opens the pause panel")

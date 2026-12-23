@@ -7,8 +7,10 @@ const Cards := preload("res://engine/cards.gd")
 const Palette := preload("res://ui/palette.gd")
 const Look := preload("res://ui/theme.gd")
 const Icon := preload("res://ui/icon.gd")
+const Layout := preload("res://ui/layout.gd")
 const TableScene := preload("res://ui/table.tscn")
 
+var on_phone := OS.has_feature("mobile")
 var table: Control
 var panels: Array[Control] = []
 
@@ -26,7 +28,9 @@ func _ready() -> void:
 	_wire(%Help, _help)
 	_wire(%Settings, _settings)
 	_show_menu()
-	get_window().size_changed.connect(_fit)
+	get_window().size_changed.connect(_rescale)
+	resized.connect(_fit)
+	_rescale()
 	_fit()
 	# The title rises out of the dark, then the buttons follow.
 	veil.color.a = 1
@@ -56,8 +60,18 @@ func insets() -> Vector4:
 	return Vector4(maxf(0, s.position.x), maxf(0, s.position.y), maxf(0, w.x - s.end.x), maxf(0, w.y - s.end.y)) * k
 
 
+func _rescale() -> void:
+	var base := Layout.base_for(get_window().size)
+	if get_window().content_scale_size != base:
+		get_window().content_scale_size = base
+
+
 func _fit() -> void:
 	var i := insets()
+	var wide := size.x >= Layout.WIDE_FROM
+	var left := maxf(60, size.x * 0.07) if wide else 60.0
+	$Menu/Safe.add_theme_constant_override("margin_left", int(left))
+	$Menu/Safe.add_theme_constant_override("margin_right", int(size.x - left - 560) if wide else 60)
 	$Menu/Safe.add_theme_constant_override("margin_top", int(40 + i.y))
 	$Menu/Safe.add_theme_constant_override("margin_bottom", int(48 + i.w))
 	if table:
@@ -77,14 +91,27 @@ func _show_menu() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if not panels.is_empty():
-			if panels.back().get_meta("closable"):
-				close_panel()
-		elif table:
-			_pause()
-		else:
-			get_tree().quit()
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not _step_back():
+		get_tree().quit()
+
+
+## Esc on a keyboard does what the back button does on a phone, except quit.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		_step_back()
+
+
+## Closes the top panel, or pauses. False if there is nothing to go back from.
+func _step_back() -> bool:
+	if not panels.is_empty():
+		if panels.back().get_meta("closable"):
+			close_panel()
+	elif table:
+		_pause()
+	else:
+		return false
+	return true
 
 
 # --- Voyages ---------------------------------------------------------------
@@ -240,9 +267,10 @@ func _settings() -> void:
 		Store.effects = v
 		Sound.apply_volume())
 	fx_slider.drag_ended.connect(func(_changed: bool) -> void: Sound.play("hit"))
-	_toggle(col, "Vibration", Store.vibration, func(on: bool) -> void:
-		Store.vibration = on
-		Store.buzz(60))
+	if on_phone:
+		_toggle(col, "Vibration", Store.vibration, func(on: bool) -> void:
+			Store.vibration = on
+			Store.buzz(60))
 	_toggle(col, "Fast animations", Store.fast, func(on: bool) -> void: Store.fast = on)
 	_button(col, "Done", close_panel, true)
 

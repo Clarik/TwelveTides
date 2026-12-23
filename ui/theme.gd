@@ -41,7 +41,7 @@ static func _button(t: Theme, type: String, fill: Color, edge: Color, text: Colo
 	t.set_font("font", type, STRONG)
 	t.set_font_size("font_size", type, 32)
 	t.set_stylebox("normal", type, Palette.box(fill, 16, 2, edge))
-	t.set_stylebox("hover", type, Palette.box(fill, 16, 2, edge))
+	t.set_stylebox("hover", type, Palette.box(fill.lightened(0.12), 16, 2, edge))
 	t.set_stylebox("pressed", type, Palette.box(fill.darkened(0.25), 16, 2, Palette.GOLD))
 	t.set_stylebox("disabled", type, Palette.box(Color(Palette.NIGHT, 0.6), 16, 2, Color(Palette.MUTED, 0.35)))
 	t.set_stylebox("focus", type, StyleBoxEmpty.new())

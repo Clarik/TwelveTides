@@ -11,6 +11,7 @@ const Beasts := preload("res://engine/beasts.gd")
 const Palette := preload("res://ui/palette.gd")
 const CardView := preload("res://ui/card_view.gd")
 const Icon := preload("res://ui/icon.gd")
+const Layout := preload("res://ui/layout.gd")
 
 const EDGE := 40.0   # how far the scenery reaches past the screen, for shaking
 
@@ -21,6 +22,9 @@ var views := {}      # card -> CardView
 var card_size := Vector2(160, 148)
 var _shake := 0.0
 var _sure := 0.0     # seconds left to confirm the joker
+var _insets := Vector4.ZERO
+var _settle := 0     # frames until the containers have caught up with a new size
+var _stale := false  # the size changed during an animation
 
 @onready var back: Control = $World/Back
 @onready var front: Control = $World/Front
@@ -49,12 +53,18 @@ func _ready() -> void:
 		pause_wanted.emit())
 	act.pressed.connect(_on_act)
 	joker.pressed.connect(_on_joker)
-	resized.connect(_relayout)
+	resized.connect(_on_resized)
 
 
 func _process(delta: float) -> void:
 	_shake = maxf(0, _shake - delta * 60)
 	position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake
+	if _settle > 0:
+		_settle -= 1
+		if _settle == 0:
+			_stale = busy
+			if not busy:
+				_relayout()
 	if _sure > 0:
 		_sure -= delta
 		if _sure <= 0:
@@ -62,10 +72,26 @@ func _process(delta: float) -> void:
 
 
 func set_insets(i: Vector4) -> void:
-	safe.add_theme_constant_override("margin_left", int(18 + i.x))
-	safe.add_theme_constant_override("margin_top", int(16 + i.y))
-	safe.add_theme_constant_override("margin_right", int(18 + i.z))
-	safe.add_theme_constant_override("margin_bottom", int(18 + i.w))
+	_insets = i
+	_margins()
+
+
+func _wide() -> bool:
+	return size.x >= Layout.WIDE_FROM
+
+
+func _margins() -> void:
+	var side := maxf(18, (size.x - Layout.COLUMN) / 2) if _wide() else 18.0
+	safe.add_theme_constant_override("margin_left", int(side + _insets.x))
+	safe.add_theme_constant_override("margin_top", int(16 + _insets.y))
+	safe.add_theme_constant_override("margin_right", int(side + _insets.z))
+	safe.add_theme_constant_override("margin_bottom", int(18 + _insets.w))
+	hand_area.custom_minimum_size.y = 232 if _wide() else 312
+
+
+func _on_resized() -> void:
+	_margins()
+	_settle = 3
 
 
 ## Shows a voyage: a new one from its first card, or a saved one where it stopped.
@@ -126,10 +152,16 @@ func _relayout() -> void:
 	# The moon hangs just below the health bar on any screen
 	back.moon.y = (r.position.y + EDGE + 62) / (line + EDGE)
 	beast.place(Vector2(size.x / 2, line - 96 * s), s)
-	card_size = Vector2(minf(168, (hand_area.size.x - 30) / 4), (hand_area.size.y - 14) / 2)
+	if _wide():
+		card_size = Vector2(minf(168, (hand_area.size.x - 70) / 8), hand_area.size.y)
+	else:
+		card_size = Vector2(minf(168, (hand_area.size.x - 30) / 4), (hand_area.size.y - 14) / 2)
 	for c: int in views:
 		views[c].setup(c, card_size)
 	_arrange(0)
+	piles.queue_redraw()
+	if g.phase == Game.Phase.STRIKE and not busy:
+		beast.threaten(_d(0.2))
 
 
 func _sorted_hand() -> Array[int]:
@@ -142,10 +174,11 @@ func _sorted_hand() -> Array[int]:
 
 
 func _slot(i: int, n: int) -> Vector2:
-	var row := i / 4
-	var in_row := mini(4, n - row * 4)
-	var x := hand_area.size.x / 2 + ((i % 4) - (in_row - 1) / 2.0) * (card_size.x + 10) - card_size.x / 2
-	var y := row * (card_size.y + 14) if n > 4 else (hand_area.size.y - card_size.y) / 2
+	var per_row := 8 if _wide() else 4
+	var row := i / per_row
+	var in_row := mini(per_row, n - row * per_row)
+	var x := hand_area.size.x / 2 + ((i % per_row) - (in_row - 1) / 2.0) * (card_size.x + 10) - card_size.x / 2
+	var y := row * (card_size.y + 14) if n > per_row else (hand_area.size.y - card_size.y) / 2
 	return _at(hand_area, Vector2(x, y))
 
 
@@ -158,6 +191,8 @@ func _arrange(sec: float) -> void:
 		var v: Control = views[h[i]]
 		var to := _slot(i, h.size()) + Vector2(0, -12 if chosen.has(h[i]) else 0)
 		if sec <= 0:
+			if v.has_meta("tw") and v.get_meta("tw") != null:
+				(v.get_meta("tw") as Tween).kill()
 			v.position = to
 		else:
 			_card_tween(v).tween_property(v, "position", to, _d(sec)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -347,6 +382,9 @@ func _show(list: Array) -> void:
 
 
 func _after() -> void:
+	if _stale:
+		_stale = false
+		_relayout()
 	piles.deck = g.deck.size()
 	piles.discard = g.discard.size()
 	if g.is_over():
@@ -364,7 +402,11 @@ var _attack: Array = []   # views of the cards being played
 func _ev_play(e: Dictionary) -> void:
 	_attack = []
 	var n: int = e.cards.size()
+	# On a wide screen the cards are taller, so they shrink to stay below the beast.
+	var grow := 0.76 if _wide() else 1.08
 	var y: float = beast.home.y + 130 * beast.size_scale
+	if _wide():
+		y = beast.home.y + 78 * beast.size_scale + card_size.y * grow / 2
 	Sound.play("deal")
 	for i in n:
 		var v: Control = views[e.cards[i]]
@@ -374,11 +416,11 @@ func _ev_play(e: Dictionary) -> void:
 		v.chosen = false
 		v.faded = false
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var to := Vector2(size.x / 2 + (i - (n - 1) / 2.0) * card_size.x * 0.8, y) - card_size / 2
+		var to := Vector2(size.x / 2 + (i - (n - 1) / 2.0) * card_size.x * grow * 0.74, y) - card_size / 2
 		var tw := _card_tween(v).set_parallel()
 		tw.tween_property(v, "position", to, _d(0.3)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(v, "rotation", (i - (n - 1) / 2.0) * 0.09, _d(0.3))
-		tw.tween_property(v, "scale", Vector2.ONE * 1.08, _d(0.3))
+		tw.tween_property(v, "scale", Vector2.ONE * grow, _d(0.3))
 	_arrange(0.3)
 	await _wait(0.36)
 	if e.blocked >= 0:
