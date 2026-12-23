@@ -7,7 +7,7 @@ const Beasts := preload("res://engine/beasts.gd")
 
 enum Phase { PLAY, STRIKE, WON, LOST }
 
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 
 var difficulty := Beasts.MEDIUM
 var phase: Phase = Phase.PLAY
@@ -18,9 +18,9 @@ var discard: Array[int] = []
 var order: Array[int] = []     # beast ids in the order they arrive
 var tide := 0                  # index into order
 var health := 0
-var shield := 0                # total strike removed by anchors this fight
-var charges := 0
-var charges_used := 0
+var shield := 0                # total strike removed by spades this fight
+var jokers := 0
+var jokers_used := 0
 var turns_total := 0
 var clean_total := 0
 var rng := RandomNumberGenerator.new()
@@ -43,8 +43,8 @@ func start(game_seed: int, level: int) -> void:
 	hand.clear()
 	in_play.clear()
 	discard.clear()
-	charges = Beasts.CHARGES[level]
-	charges_used = 0
+	jokers = Beasts.JOKERS[level]
+	jokers_used = 0
 	turns_total = 0
 	clean_total = 0
 	tide = 0
@@ -60,15 +60,15 @@ func beast() -> int:
 	return order[tide]
 
 
-func beast_craft() -> int:
-	return Beasts.CRAFT[beast()]
+func beast_suit() -> int:
+	return Beasts.SUIT[beast()]
 
 
 func max_health() -> int:
 	return Beasts.HEALTH[Beasts.wave_of(beast())]
 
 
-## What the beast will hit for, if `extra` more anchor were added.
+## What the beast will hit for, if spades took off `extra` more.
 func strike_now(extra := 0) -> int:
 	return maxi(0, Beasts.STRIKE[Beasts.wave_of(beast())] - shield - extra)
 
@@ -85,7 +85,7 @@ func is_over() -> bool:
 
 
 func can_refresh() -> bool:
-	return charges > 0 and not is_over()
+	return jokers > 0 and not is_over()
 
 
 ## Why these cards can't be played together, or "" if they can.
@@ -106,7 +106,7 @@ func play_problem(cards: Array[int]) -> String:
 		if Cards.number_of(c) == 1:
 			ones += 1
 	if ones > 0:
-		return "" if cards.size() == 2 else "A 1 pairs with one other card"
+		return "" if cards.size() == 2 else "An ace pairs with one other card"
 	for c in cards:
 		if Cards.number_of(c) != Cards.number_of(cards[0]):
 			return "Cards in a set need the same number"
@@ -134,25 +134,25 @@ func legal_plays() -> Array:
 ## Exactly what a play would do. The play itself uses this same result.
 func preview(cards: Array[int]) -> Dictionary:
 	var attack := total_of(cards)
-	var crafts: Array[int] = []
+	var suits: Array[int] = []
 	var blocked := -1
 	for c in cards:
-		var craft := Cards.craft_of(c)
-		if craft == beast_craft():
-			blocked = craft
-		elif not crafts.has(craft):
-			crafts.append(craft)
-	var damage := attack * 2 if crafts.has(Cards.HARPOON) else attack
-	var anchor := attack if crafts.has(Cards.ANCHOR) else 0
-	var recall := mini(attack, discard.size()) if crafts.has(Cards.BELL) else 0
+		var suit := Cards.suit_of(c)
+		if suit == beast_suit():
+			blocked = suit
+		elif not suits.has(suit):
+			suits.append(suit)
+	var damage := attack * 2 if suits.has(Cards.CLUBS) else attack
+	var weaken := attack if suits.has(Cards.SPADES) else 0
+	var recall := mini(attack, discard.size()) if suits.has(Cards.HEARTS) else 0
 	var room := Beasts.HAND_LIMIT - (hand.size() - cards.size())
-	var draw := clampi(mini(attack, room), 0, deck.size() + recall) if crafts.has(Cards.LAMP) else 0
+	var draw := clampi(mini(attack, room), 0, deck.size() + recall) if suits.has(Cards.DIAMONDS) else 0
 	var left := health - damage
 	return {
-		"attack": attack, "crafts": crafts, "blocked": blocked, "damage": damage,
-		"anchor": anchor, "recall": recall, "draw": draw,
+		"attack": attack, "suits": suits, "blocked": blocked, "damage": damage,
+		"weaken": weaken, "recall": recall, "draw": draw,
 		"health_after": maxi(0, left), "beaten": left <= 0, "clean": left == 0,
-		"strike": 0 if left <= 0 else strike_now(anchor),
+		"strike": 0 if left <= 0 else strike_now(weaken),
 		"cover": total_of(hand) - attack,
 	}
 
@@ -168,17 +168,17 @@ func play(cards: Array[int]) -> bool:
 		hand.erase(c)
 	in_play.append_array(cards)
 	turns_total += 1
-	_event("play", {"cards": cards.duplicate(), "attack": p.attack, "crafts": p.crafts, "blocked": p.blocked})
-	# Bell always comes before Lamp.
+	_event("play", {"cards": cards.duplicate(), "attack": p.attack, "suits": p.suits, "blocked": p.blocked})
+	# Hearts always come before diamonds.
 	if p.recall > 0:
 		_recall(p.recall)
 	if p.draw > 0:
 		_draw(p.draw)
-	if p.anchor > 0:
-		shield += p.anchor
-		_event("anchor", {"n": p.anchor, "strike": strike_now()})
+	if p.weaken > 0:
+		shield += p.weaken
+		_event("weaken", {"n": p.weaken, "strike": strike_now()})
 	health = p.health_after
-	_event("damage", {"n": p.damage, "health": health, "doubled": p.crafts.has(Cards.HARPOON)})
+	_event("damage", {"n": p.damage, "health": health, "doubled": p.suits.has(Cards.CLUBS)})
 	if p.beaten:
 		_beaten(p.clean)
 	elif strike_now() == 0:
@@ -206,13 +206,13 @@ func take_strike(cards: Array[int]) -> bool:
 	return true
 
 
-## Spend a beacon charge: discard the whole hand and draw a new one.
+## Play a joker: discard the whole hand and draw a new one.
 func refresh() -> bool:
 	if not can_refresh():
 		return false
 	events.clear()
-	charges -= 1
-	charges_used += 1
+	jokers -= 1
+	jokers_used += 1
 	_event("refresh", {"cards": hand.duplicate()})
 	discard.append_array(hand)
 	hand.clear()
@@ -286,12 +286,12 @@ func _beaten(clean: bool) -> void:
 
 
 func _check_play() -> void:
-	if hand.is_empty() and charges == 0:
+	if hand.is_empty() and jokers == 0:
 		_lose()
 
 
 func _check_strike() -> void:
-	if total_of(hand) < strike_now() and charges == 0:
+	if total_of(hand) < strike_now() and jokers == 0:
 		_lose()
 
 
@@ -304,7 +304,7 @@ func _lose() -> void:
 
 const _LISTS: Array[String] = ["deck", "hand", "in_play", "discard", "order"]
 const _NUMBERS: Array[String] = ["difficulty", "phase", "tide", "health", "shield",
-	"charges", "charges_used", "turns_total", "clean_total"]
+	"jokers", "jokers_used", "turns_total", "clean_total"]
 
 
 func to_dict() -> Dictionary:
@@ -321,6 +321,11 @@ func to_dict() -> Dictionary:
 
 ## Returns false and changes nothing if the data isn't a usable save.
 func from_dict(d: Dictionary) -> bool:
+	if int(d.get("version", 0)) == 2:  # 1.0.0 called the jokers charges
+		d = d.duplicate()
+		d["version"] = SAVE_VERSION
+		d["jokers"] = d.get("charges")
+		d["jokers_used"] = d.get("charges_used")
 	if int(d.get("version", 0)) != SAVE_VERSION or not d.has("rng_seed") or not d.has("rng_state"):
 		return false
 	var seen := {}

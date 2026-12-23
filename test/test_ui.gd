@@ -245,7 +245,7 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 	await settle()
 	ok(root.get_node("Sound").track == "battle", "battle music")
 	var moves := 0
-	var used_beacon := false
+	var used_joker := false
 	while not g.is_over() and moves < 300:
 		moves += 1
 		check_table()
@@ -256,10 +256,10 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 		var first: Dictionary = plan.events[0]
 		var t: Control = main.table
 		if first.kind == "refresh":
-			await tap_on(t.beacon)
-			ok(g.charges == plan.charges + 1, "the first tap only asks")
-			await tap_on(t.beacon)
-			used_beacon = true
+			await tap_on(t.joker)
+			ok(g.jokers == plan.jokers + 1, "the first tap only asks")
+			await tap_on(t.joker)
+			used_joker = true
 		else:
 			if moves == 1:
 				ok(t.act.disabled, "can't attack with nothing chosen")
@@ -306,7 +306,7 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 	ok(store.load_run() == null, "a finished voyage can't be continued")
 	ok(store.voyages[level] >= 1 and (store.wins[level] == 1) == expect_win, "recorded")
 	if level == 0:
-		ok(used_beacon or g.charges_used == 0, "beacon used through its button")
+		ok(used_joker or g.jokers_used == 0, "joker used through its button")
 
 
 func leave_and_return(g: Game) -> void:

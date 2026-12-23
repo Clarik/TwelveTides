@@ -16,7 +16,7 @@ const Palette := preload("res://ui/palette.gd")
 @export_range(0.0, 2.0) var depth := 0.0
 ## Where the moon hangs: share of the width, share of the sky.
 @export var moon := Vector2(0.15, 0.24)
-## Extra brightness for the beam, used when a beacon charge is spent.
+## Extra brightness for the beam, used when a joker is played.
 var flare := 0.0
 var t := 0.0
 var _stars: Array[Vector3] = []

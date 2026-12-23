@@ -213,11 +213,11 @@ func _choose_level() -> void:
 	var col := open_panel("New voyage")
 	if Store.load_run():
 		_text(col, "This replaces the voyage you haven't finished.").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var about := ["2 beacon charges", "1 beacon charge", "No beacon charges"]
+	var about := ["2 jokers", "1 joker", "No jokers"]
 	for level in 3:
 		var n := level
 		_button(col, "%s: %s" % [Beasts.DIFFICULTY_NAMES[level], about[level]], func() -> void: _start(n), level == Store.last_level)
-	_text(col, "A beacon charge swaps your whole hand for 8 new cards.", false, 26).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_text(col, "A joker swaps your whole hand for 8 new cards.", false, 26).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 func _pause() -> void:
@@ -293,30 +293,29 @@ func _help() -> void:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 16)
 	scroll.add_child(col)
-	_text(col, "Twelve beasts rise from the sea, one at a time. Beat them all before you run out of cards. Your hand is both your weapon and your shield.")
+	_text(col, "You play with a normal deck of cards. The jacks, queens and kings are twelve beasts that rise from the sea, one at a time: first the jacks, then the queens, then the kings. Beat them all before you run out of cards. Your hand is both your weapon and your shield.")
 	_text(col, "Your turn", true, 34)
-	_text(col, "Attack with a card. Its number is the damage, and its craft adds a power worth the same number.")
-	var powers := ["Harpoon: the damage counts twice.", "Lamp: draw that many cards, up to 8 in hand.",
-		"Anchor: this beast's strike drops by that much until it is beaten.", "Bell: that many random discards go back under the deck."]
-	for craft in 4:
+	_text(col, "Attack with a card. Its number is the damage, and its suit adds a power worth the same number. An ace counts as 1.")
+	var powers := ["Clubs: the damage counts twice.", "Diamonds: draw that many cards, up to 8 in hand.",
+		"Spades: this beast's strike drops by that much until it is beaten.", "Hearts: that many random discards go back under the deck."]
+	for suit in 4:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 18)
-		row.add_child(Icon.new(craft, 60))
-		_text(row, powers[craft])
+		row.add_child(Icon.new(suit, 60))
+		_text(row, powers[suit])
 		col.add_child(row)
-	_text(col, "If you think in playing cards: Harpoon is clubs, Lamp is diamonds, Anchor is spades, Bell is hearts, and beacon charges are the jokers.")
 	_text(col, "Its turn", true, 34)
 	_text(col, "If the beast is still up, it strikes. Discard cards that add up to its strike or more. If you can't, the light goes out and the voyage ends.")
 	_text(col, "Playing cards together", true, 34)
-	_text(col, "Play cards with the same number if they add up to 10 or less, like 3, 3 and 3. Or play a 1 with any one other card. The numbers are added, and every craft uses the total.")
+	_text(col, "Play cards with the same number if they add up to 10 or less, like 3, 3 and 3. Or play an ace with any one other card. The numbers are added, and every suit uses the total.")
 	_text(col, "Immunity", true, 34)
-	_text(col, "Each beast ignores the power of one craft. Those cards are crossed out. They still do their plain damage.")
+	_text(col, "Each beast ignores the power of its own suit. Those cards are crossed out. They still do their plain damage.")
 	_text(col, "Beaten beasts", true, 34)
-	_text(col, "Bring a beast to exactly 0 and it goes on top of your deck. Go past 0 and it goes to the discard pile. Once drawn, it fights for you with 10, 15 or 20. Cards you played stay on the table until the beast is beaten, then they are discarded.")
-	_text(col, "Beacon", true, 34)
-	_text(col, "A beacon charge discards your hand and draws 8 new cards. Use it before you attack or before you take a strike.")
+	_text(col, "Bring a beast to exactly 0 and it goes on top of your deck. Go past 0 and it goes to the discard pile. Once drawn, it fights for you: a jack is worth 10, a queen 15 and a king 20. Cards you played stay on the table until the beast is beaten, then they are discarded.")
+	_text(col, "Jokers", true, 34)
+	_text(col, "A joker discards your hand and draws 8 new cards. Use it before you attack or before you take a strike.")
 	_text(col, "Good to know", true, 34)
-	_text(col, "The deck is never reshuffled on its own, so save some Lamps and Bells. If you have no cards to play and no charges, the voyage ends.")
+	_text(col, "The deck is never reshuffled on its own, so save some diamonds and hearts. If you have no cards to play and no jokers, the voyage ends.")
 	_button(outer, "Got it", close_panel, true)
 
 
@@ -326,8 +325,8 @@ func _result(g: Game) -> void:
 	var level: String = Beasts.DIFFICULTY_NAMES[g.difficulty]
 	var line := ""
 	if won:
-		var medal: String = ["Gold", "Silver", "Bronze"][g.charges_used]
-		line = "All twelve beasts beaten on %s.\n%s light: %s." % [level, medal, ["no charges used", "one charge used", "two charges used"][g.charges_used]]
+		var medal: String = ["Gold", "Silver", "Bronze"][g.jokers_used]
+		line = "All twelve beasts beaten on %s.\n%s light: %s." % [level, medal, ["no jokers used", "one joker used", "two jokers used"][g.jokers_used]]
 	else:
 		line = "%s ended your voyage at tide %d of 12, on %s." % [Beasts.NAMES[g.beast()], g.tide + 1, level]
 	_text(col, line, false, 30).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

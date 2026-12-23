@@ -10,7 +10,8 @@ Twelve Tides is a solo, offline card game for the user's own Android phone. Full
 ## What the user asked for
 
 - 2026-12-23: "I'll leave you overnight, please use godot and build playable APK." Agreed scope: plan steps 1 to 3.
-- Difficulty: easy 2 jokers, medium 1, hard 0. Jokers are called beacon charges in the game.
+- Difficulty: easy 2 jokers, medium 1, hard 0. The game calls them jokers.
+- **A normal deck of cards.** User, 2026-12-23: "Why dont use normal suits, it's a normal deck of cards". Clubs, diamonds, spades and hearts, A to 10, beasts are J, Q and K, jokers are jokers. Don't rename what everyone already knows from playing cards.
 - Good animation (attacks and so on), music, volume settings, a main menu at the start.
 - Keep this memory bank updated in case tokens run out.
 - Use git. Commit every major step once it is tested.

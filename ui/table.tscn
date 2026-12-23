@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://ui/table.gd" id="1"]
 [ext_resource type="Script" path="res://ui/backdrop.gd" id="2"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://ui/meter.gd" id="4"]
 [ext_resource type="Script" path="res://ui/piles.gd" id="5"]
 [ext_resource type="Script" path="res://ui/fx.gd" id="6"]
+[ext_resource type="Script" path="res://ui/icon.gd" id="7"]
 
 [node name="Table" type="Control"]
 layout_mode = 3
@@ -84,7 +85,7 @@ size_flags_horizontal = 3
 horizontal_alignment = 1
 text = "Tide 1 of 12, Shallows"
 
-[node name="Charges" type="HBoxContainer" parent="Safe/Rows/Top"]
+[node name="Jokers" type="HBoxContainer" parent="Safe/Rows/Top"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
@@ -98,12 +99,26 @@ theme_type_variation = &"TitleLabel"
 horizontal_alignment = 1
 text = "Old Barnacle"
 
-[node name="Immune" type="Label" parent="Safe/Rows"]
+[node name="ImmuneRow" type="HBoxContainer" parent="Safe/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="ImmuneIcon" type="Control" parent="Safe/Rows/ImmuneRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 38)
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("7")
+suit = 2
+
+[node name="Immune" type="Label" parent="Safe/Rows/ImmuneRow"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"StrongLabel"
-horizontal_alignment = 1
-text = "Immune to Anchor power"
+text = "Jack of spades, immune to spades"
 
 [node name="Meter" type="Control" parent="Safe/Rows"]
 unique_name_in_owner = true
@@ -145,11 +160,11 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 12
 
-[node name="Beacon" type="Button" parent="Safe/Rows/Actions"]
+[node name="Joker" type="Button" parent="Safe/Rows/Actions"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(230, 96)
 layout_mode = 2
-text = "Beacon: 2"
+text = "Joker: 2"
 
 [node name="Act" type="Button" parent="Safe/Rows/Actions"]
 unique_name_in_owner = true

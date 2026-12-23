@@ -16,7 +16,7 @@ static func draw(ci: CanvasItem, id: int, t: float) -> void:
 	var body := BODY[w]
 	var dark := DARK[w]
 	var pale := PALE[w]
-	var mark: Color = Palette.CRAFT_LIGHT[Beasts.CRAFT[id]]
+	var mark: Color = Palette.ACCENT[Beasts.SUIT[id]]
 	match id:
 		0: _barnacle(ci, t, body, dark, pale, mark)
 		1: _gulper(ci, t, body, dark, pale, mark)
@@ -160,7 +160,7 @@ static func _gulls(ci: CanvasItem, t: float, body: Color, dark: Color, pale: Col
 		ci.draw_line(c + Vector2(19, -56) * s, c + Vector2(5, -49) * s, Palette.INK, 4 * s, true)
 		ci.draw_circle(c + Vector2(-11, -47) * s, 4.5 * s, Palette.INK)
 		ci.draw_circle(c + Vector2(11, -47) * s, 4.5 * s, Palette.INK)
-		# A judge's sash in the craft's colour
+		# A judge's sash in the suit's colour
 		ci.draw_line(c + Vector2(-22, -12) * s, c + Vector2(24, 36) * s, mark, 11 * s, true)
 
 

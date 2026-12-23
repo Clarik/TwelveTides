@@ -2,7 +2,7 @@ extends Control
 ## Short-lived effects drawn over the table: weapons, splashes, slashes, numbers.
 
 const Palette := preload("res://ui/palette.gd")
-const Icon := preload("res://ui/craft_icon.gd")
+const Icon := preload("res://ui/suit_icon.gd")
 
 var speed := 1.0
 var _list: Array[Dictionary] = []
@@ -76,7 +76,7 @@ func _draw() -> void:
 				draw_line(from, tip - dir * 150, Color(Palette.PAPER_SHADE, a * 0.8), 4, true)
 				draw_line(tip - dir * 190, tip, Color(Color("a87b52"), a), 15, true)
 				var n := dir.orthogonal()
-				draw_colored_polygon(PackedVector2Array([tip + dir * 52, tip - n * 36 - dir * 22, tip - dir * 3, tip + n * 36 - dir * 22]), Color(Palette.CRAFT_LIGHT[0], a))
+				draw_colored_polygon(PackedVector2Array([tip + dir * 52, tip - n * 36 - dir * 22, tip - dir * 3, tip + n * 36 - dir * 22]), Color(Palette.ACCENT[0], a))
 			"slam":  # a plain hit: a bright crescent across the beast
 				var k := minf(1, t * 2.4)
 				var a := 1 - t
@@ -98,23 +98,26 @@ func _draw() -> void:
 					if a.distance_to(m) > 4 and wide > 0.5:
 						draw_colored_polygon(PackedVector2Array([a, mid + n, m, mid - n]), Color(Palette.DANGER, 1 - t))
 						draw_line(a, m, Color(1, 0.95, 0.9, 1 - t), wide * 0.35, true)
-			"anchor":
+			"spade":  # drops onto the beast and holds it down
 				var k := minf(1, t / 0.4)
 				var y := lerpf(-120, e.at.y, k * k)
 				var a := clampf((1 - t) * 3, 0, 1)
-				for i in 14:
-					var cy := y - 78 - i * 26
-					if cy > -40:
-						draw_arc(Vector2(e.at.x, cy), 10, 0, TAU, 12, Color(Palette.MUTED, a), 5, true)
-				Icon.draw(self, 2, Vector2(e.at.x, y), 150, Color(Palette.CRAFT_LIGHT[2], a))
+				for i in 3:
+					var x: float = e.at.x + (i - 1) * 44
+					draw_line(Vector2(x, y - 90), Vector2(x, y - 90 - 260 * (1 - t)), Color(Palette.ACCENT[2], a * 0.6), 7, true)
+				Icon.draw(self, 2, Vector2(e.at.x, y), 160, Color(Palette.SUIT_LIGHT[2], a))
+			"mark":  # a symbol that pops up and fades
+				var pop := 1 + 0.4 * maxf(0, 1 - t * 6)
+				var color: Color = Palette.GOLD if e.suit == Icon.JOKER else Palette.SUIT_LIGHT[e.suit]
+				Icon.draw(self, e.suit, e.at, 130 * pop, Color(color, clampf((1 - t) * 3, 0, 1)))
 			"rings":
 				for i in 3:
 					var k := t * 1.3 - i * 0.16
 					if k > 0 and k < 1:
 						draw_arc(e.at, 30 + k * e.reach, 0, TAU, 48, Color(e.color, (1 - k) * 0.9), 9 * (1 - k) + 1, true)
-				if e.has("craft"):
+				if e.has("suit"):
 					draw_set_transform(e.at, sin(t * 22) * 0.35 * (1 - t))
-					Icon.draw(self, e.craft, Vector2.ZERO, 130, Color(e.color, clampf((1 - t) * 3, 0, 1)))
+					Icon.draw(self, e.suit, Vector2.ZERO, 130, Color(Palette.SUIT_LIGHT[e.suit], clampf((1 - t) * 3, 0, 1)))
 					draw_set_transform(Vector2.ZERO)
 			"rays":
 				var a := sin(t * PI)
@@ -124,10 +127,10 @@ func _draw() -> void:
 					var n := d.orthogonal() * 26
 					var c := Color(e.color, a * 0.5)
 					draw_polygon(PackedVector2Array([e.at, e.at + d * e.reach - n, e.at + d * e.reach + n]), PackedColorArray([c, Color(c, 0), Color(c, 0)]))
-				if e.has("craft"):
-					Icon.draw(self, e.craft, e.at, 120, Color(e.color, a))
+				if e.has("suit"):
+					Icon.draw(self, e.suit, e.at, 130, Color(Palette.SUIT_LIGHT[e.suit], a))
 			"immune":
 				var a := clampf((1 - t) * 3, 0, 1)
 				var pop := 1 + 0.4 * maxf(0, 1 - t * 6)
-				Icon.draw(self, e.craft, e.at, 104 * pop, Color(Palette.CRAFT_LIGHT[e.craft], a))
+				Icon.draw(self, e.suit, e.at, 104 * pop, Color(Palette.SUIT_LIGHT[e.suit], a))
 				draw_line(e.at + Vector2(-58, -58) * pop, e.at + Vector2(58, 58) * pop, Color(Palette.DANGER, a), 13, true)

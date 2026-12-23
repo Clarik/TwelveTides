@@ -12,10 +12,12 @@ const GOLD := Color("f2c14e")
 const DANGER := Color("ec6547")
 const MUTED := Color("8fa9b5")
 
-## Harpoon, Lamp, Anchor, Bell. Dark enough to read on paper.
-const CRAFT: Array[Color] = [Color("b8402b"), Color("a86a08"), Color("235f86"), Color("2f7a58")]
-## The same four, brighter, for use on the night sky.
-const CRAFT_LIGHT: Array[Color] = [Color("f07f63"), Color("f2c14e"), Color("7fbfe6"), Color("7fd0a6")]
+## Clubs, diamonds, spades, hearts: black and red, as on any deck.
+const SUIT: Array[Color] = [INK, Color("c0282d"), INK, Color("c0282d")]
+## The same four for use on the night sky, where black would vanish.
+const SUIT_LIGHT: Array[Color] = [PAPER, Color("ff6f61"), PAPER, Color("ff6f61")]
+## Colours for effects and for the beasts' markings.
+const ACCENT: Array[Color] = [Color("f07f63"), Color("f2c14e"), Color("7fbfe6"), Color("7fd0a6")]
 
 
 static func box(color: Color, radius := 14, border := 0, border_color := Color.TRANSPARENT) -> StyleBoxFlat:

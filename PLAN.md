@@ -30,37 +30,37 @@ You keep the last lighthouse on the coast. Twelve sea beasts come in on twelve t
 
 ### Your crew: 40 cards
 
-Four crafts, each numbered 1 to 10. Each craft has its own colour **and** shape.
+A normal deck of cards: ace to 10 in clubs, diamonds, spades and hearts, in black and red. An ace counts as 1. (Version 1.0.0 had four invented symbols instead; the user asked for the normal suits.)
 
-| Craft | Same job as | Power at attack value N |
-| --- | --- | --- |
-| Harpoon | Clubs | Deals double damage |
-| Lamp | Diamonds | Draw N cards, up to 8 in hand |
-| Anchor | Spades | Lowers this beast's strike by N until it is beaten |
-| Bell | Hearts | Shuffles the discard pile and puts N cards under the deck |
+| Suit | Power at attack value N |
+| --- | --- |
+| Clubs | Deals double damage |
+| Diamonds | Draw N cards, up to 8 in hand |
+| Spades | Lowers this beast's strike by N until it is beaten |
+| Hearts | Shuffles the discard pile and puts N cards under the deck |
 
 ### A turn
 
-1. **Play** one card, a set of the same number adding up to 10 or less, or a 1 with any one other card.
-2. **Powers** happen at the combined value. Bell always goes before Lamp. A beast is immune to the power of its own craft, but not to the damage.
+1. **Play** one card, a set of the same number adding up to 10 or less, or an ace with any one other card.
+2. **Powers** happen at the combined value. Hearts always go before diamonds. A beast is immune to the power of its own suit, but not to the damage.
 3. **Damage** equal to the combined value.
 4. **Strike.** If the beast is still up, discard cards worth at least its strike. If you can't, the run ends.
 
 Played cards stay on the table until the beast is beaten. A beast brought to exactly 0 goes on top of your deck; otherwise it goes to the discard pile. Either way it is worth its strike when you draw it. After beating a beast you go straight on to the next.
 
-### Beacon charges: the jokers
+### Jokers
 
 Discard your hand and draw 8, before playing or before a strike. Easy has 2, Medium 1, Hard 0.
 
 ### The twelve beasts
 
-Three waves of four, one of each craft, in random order inside each wave.
+The jacks, queens and kings. Three waves of four, one of each suit, in random order inside each wave.
 
-| Wave | Health | Strike | Beasts |
-| --- | --- | --- | --- |
-| Shallows | 20 | 10 | Old Barnacle, The Gulper, Slack Eel, The Gull Court |
-| Deep | 30 | 15 | Ferry Crab, Widow Ray, The Drowned Choir, Glass Squid |
-| Abyss | 40 | 20 | Mother Kelp, The Blind Pilot, The Bell Below, The Undertow |
+| Wave | Cards | Health | Strike | Beasts |
+| --- | --- | --- | --- | --- |
+| Shallows | Jacks | 20 | 10 | Old Barnacle, The Gulper, Slack Eel, The Gull Court |
+| Deep | Queens | 30 | 15 | Ferry Crab, Widow Ray, The Drowned Choir, Glass Squid |
+| Abyss | Kings | 40 | 20 | Mother Kelp, The Blind Pilot, The Bell Below, The Undertow |
 
 ### Not in version 1
 
@@ -90,7 +90,7 @@ twelve-tides/
 ### Screens (portrait, one-handed)
 
 1. **Home:** continue, new voyage, daily, records, settings
-2. **Table:** beast, health, next strike and trait on top; play area in the middle; hand and beacon at the bottom
+2. **Table:** beast, health, next strike and trait on top; play area in the middle; hand and joker at the bottom
 3. **How to play:** a short guided fight
 4. **Results** and **Records**
 5. **Settings:** sound, vibration, animation speed, larger text

@@ -20,7 +20,7 @@ var busy := false
 var views := {}      # card -> CardView
 var card_size := Vector2(160, 148)
 var _shake := 0.0
-var _sure := 0.0     # seconds left to confirm the beacon
+var _sure := 0.0     # seconds left to confirm the joker
 
 @onready var back: Control = $World/Back
 @onready var front: Control = $World/Front
@@ -28,14 +28,16 @@ var _sure := 0.0     # seconds left to confirm the beacon
 @onready var safe: MarginContainer = $Safe
 @onready var tide_label: Label = %Tide
 @onready var name_label: Label = %Name
+@onready var immune_row: HBoxContainer = %ImmuneRow
+@onready var immune_icon: Control = %ImmuneIcon
 @onready var immune_label: Label = %Immune
-@onready var charge_row: HBoxContainer = %Charges
+@onready var joker_row: HBoxContainer = %Jokers
 @onready var meter: Control = %Meter
 @onready var space: Control = %Space
 @onready var piles: Control = %Piles
 @onready var hint: Label = %Hint
 @onready var hand_area: Control = %Hand
-@onready var beacon: Button = %Beacon
+@onready var joker: Button = %Joker
 @onready var act: Button = %Act
 @onready var cards_layer: Control = $Cards
 @onready var fx: Control = $Fx
@@ -46,7 +48,7 @@ func _ready() -> void:
 		Sound.play("tap")
 		pause_wanted.emit())
 	act.pressed.connect(_on_act)
-	beacon.pressed.connect(_on_beacon)
+	joker.pressed.connect(_on_joker)
 	resized.connect(_relayout)
 
 
@@ -133,8 +135,8 @@ func _relayout() -> void:
 func _sorted_hand() -> Array[int]:
 	var h := g.hand.duplicate()
 	h.sort_custom(func(a: int, b: int) -> bool:
-		var ka := Cards.craft_of(a) * 100 + Cards.number_of(a) + (50 if Cards.is_tamed(a) else 0)
-		var kb := Cards.craft_of(b) * 100 + Cards.number_of(b) + (50 if Cards.is_tamed(b) else 0)
+		var ka := Cards.suit_of(a) * 100 + Cards.number_of(a) + (50 if Cards.is_tamed(a) else 0)
+		var kb := Cards.suit_of(b) * 100 + Cards.number_of(b) + (50 if Cards.is_tamed(b) else 0)
 		return ka < kb)
 	return h
 
@@ -188,8 +190,9 @@ func _show_beast() -> void:
 	beast.id = id
 	tide_label.text = "Tide %d of 12, %s" % [g.tide + 1, Beasts.WAVE_NAMES[wave]]
 	name_label.text = Beasts.NAMES[id]
-	immune_label.text = "Immune to %s power" % Cards.CRAFT_NAMES[g.beast_craft()]
-	immune_label.add_theme_color_override("font_color", Palette.CRAFT_LIGHT[g.beast_craft()])
+	immune_label.text = "%s, immune to %s" % [Cards.face_name(id), Cards.SUIT_NAMES[g.beast_suit()]]
+	immune_icon.suit = g.beast_suit()
+	immune_label.add_theme_color_override("font_color", Palette.SUIT_LIGHT[g.beast_suit()])
 	meter.full = g.max_health()
 	meter.health = g.health
 	meter.trail = g.health
@@ -205,25 +208,25 @@ func _refresh() -> void:
 	for c: int in views:
 		var v: Control = views[c]
 		v.chosen = chosen.has(c)
-		v.blocked = g.phase == Game.Phase.PLAY and Cards.craft_of(c) == g.beast_craft()
+		v.blocked = g.phase == Game.Phase.PLAY and Cards.suit_of(c) == g.beast_suit()
 		v.faded = false
 		if g.phase == Game.Phase.PLAY and not chosen.is_empty() and not chosen.has(c):
 			var with := chosen.duplicate()
 			with.append(c)
 			v.faded = g.play_problem(with) != ""
-	for k in charge_row.get_children():
+	for k in joker_row.get_children():
 		k.queue_free()
-	for i in Beasts.CHARGES[g.difficulty]:
-		charge_row.add_child(Icon.new(1, 44, i < g.charges))
-	beacon.visible = Beasts.CHARGES[g.difficulty] > 0
-	beacon.disabled = busy or not g.can_refresh()
-	beacon.text = "New hand?" if _sure > 0 else "Beacon: %d" % g.charges
+	for i in Beasts.JOKERS[g.difficulty]:
+		joker_row.add_child(Icon.new(4, 48, i < g.jokers))
+	joker.visible = Beasts.JOKERS[g.difficulty] > 0
+	joker.disabled = busy or not g.can_refresh()
+	joker.text = "New hand?" if _sure > 0 else "Joker: %d" % g.jokers
 	var warn := false
 	if g.phase == Game.Phase.PLAY:
 		act.text = "Attack"
 		act.disabled = busy or g.play_problem(chosen) != ""
 		if chosen.is_empty():
-			hint.text = "Choose a card to attack with" if not g.hand.is_empty() else "No cards left. Light the beacon."
+			hint.text = "Choose a card to attack with" if not g.hand.is_empty() else "No cards left. Play a joker."
 		else:
 			var p := g.preview(chosen)
 			var parts: Array[String] = ["%d damage" % p.damage]
@@ -231,7 +234,7 @@ func _refresh() -> void:
 				parts.append("return %d" % p.recall)
 			if p.draw > 0:
 				parts.append("draw %d" % p.draw)
-			if p.anchor > 0 and not p.beaten:
+			if p.weaken > 0 and not p.beaten:
 				parts.append("strike falls to %d" % p.strike)
 			hint.text = ", ".join(parts) + "."
 			if p.clean:
@@ -243,7 +246,7 @@ func _refresh() -> void:
 			elif p.cover < p.strike:
 				warn = true
 				hint.text += "\nYou'll have %d%s to cover its %d." % [p.cover, " plus what you draw" if p.draw > 0 else "", p.strike]
-			elif p.anchor == 0:
+			elif p.weaken == 0:
 				hint.text += "\nThen it strikes for %d." % p.strike
 	elif g.phase == Game.Phase.STRIKE:
 		var need := g.strike_now()
@@ -252,7 +255,7 @@ func _refresh() -> void:
 		act.disabled = busy or have < need
 		if g.total_of(g.hand) < need:
 			warn = true
-			hint.text = "Your hand is worth %d and it strikes for %d.\nLight the beacon!" % [g.total_of(g.hand), need]
+			hint.text = "Your hand is worth %d and it strikes for %d.\nPlay a joker!" % [g.total_of(g.hand), need]
 		else:
 			hint.text = "It strikes for %d.\nDiscard cards worth at least %d." % [need, need]
 			if have > 0:
@@ -292,7 +295,7 @@ func _on_act() -> void:
 		_committed()
 
 
-func _on_beacon() -> void:
+func _on_joker() -> void:
 	if busy or not g.can_refresh():
 		return
 	Sound.play("tap")
@@ -316,7 +319,7 @@ func _committed() -> void:
 	_refresh()
 	act.text = label
 	act.disabled = true
-	beacon.disabled = true
+	joker.disabled = true
 	hint.text = ""
 	await _show(g.events.duplicate(true))
 
@@ -330,7 +333,7 @@ func _show(list: Array) -> void:
 			"play": await _ev_play(e)
 			"recall": await _ev_recall(e)
 			"draw": await _ev_draw(e)
-			"anchor": await _ev_anchor(e)
+			"weaken": await _ev_weaken(e)
 			"damage": await _ev_damage(e)
 			"held": await _ev_held()
 			"struck": await _ev_struck(e)
@@ -379,14 +382,14 @@ func _ev_play(e: Dictionary) -> void:
 	_arrange(0.3)
 	await _wait(0.36)
 	if e.blocked >= 0:
-		fx.add("immune", 0.8, {"at": beast.home, "craft": e.blocked})
+		fx.add("immune", 0.8, {"at": beast.home, "suit": e.blocked})
 		Sound.play("anchor", 1.6)
 		await _wait(0.55)
 
 
 func _ev_recall(e: Dictionary) -> void:
 	var at: Vector2 = beast.home + Vector2(0, 40)
-	fx.add("rings", 1.0, {"at": at, "color": Palette.CRAFT_LIGHT[3], "reach": 260.0, "craft": 3})
+	fx.add("rings", 1.0, {"at": at, "color": Palette.SUIT_LIGHT[3], "reach": 260.0, "suit": 3})
 	Sound.play("bell")
 	await _wait(0.3)
 	var from: Vector2 = _at(piles, piles.discard_at())
@@ -420,7 +423,7 @@ func _ghost(from: Vector2, to: Vector2, delay: float) -> void:
 
 func _ev_draw(e: Dictionary) -> void:
 	if not _attack.is_empty():
-		fx.add("rays", 0.9, {"at": beast.home + Vector2(0, 40), "color": Palette.CRAFT_LIGHT[1], "reach": 420.0, "craft": 1})
+		fx.add("rays", 0.9, {"at": beast.home + Vector2(0, 40), "color": Palette.ACCENT[1], "reach": 420.0, "suit": 1})
 		Sound.play("lamp")
 		await _wait(0.3)
 	var from: Vector2 = _at(piles, piles.deck_at())
@@ -445,8 +448,8 @@ func _ev_draw(e: Dictionary) -> void:
 	await _wait(0.3)
 
 
-func _ev_anchor(e: Dictionary) -> void:
-	fx.add("anchor", 1.0, {"at": beast.home + Vector2(0, -30)})
+func _ev_weaken(e: Dictionary) -> void:
+	fx.add("spade", 1.0, {"at": beast.home + Vector2(0, -30)})
 	await _wait(0.12)
 	Sound.play("anchor")
 	await _wait(0.28)
@@ -454,7 +457,7 @@ func _ev_anchor(e: Dictionary) -> void:
 	beast.hit(0.1, _d(0.4))
 	meter.strike = e.strike
 	create_tween().tween_property(meter, "bump", 0.0, _d(0.6)).from(1.0)
-	fx.number(_at(meter, Vector2(meter.size.x - 90, 96)), "-%d" % e.n, Palette.CRAFT_LIGHT[2], 56)
+	fx.number(_at(meter, Vector2(meter.size.x - 90, 96)), "-%d" % e.n, Palette.ACCENT[2], 56)
 	await _wait(0.42)
 
 
@@ -462,6 +465,7 @@ func _ev_damage(e: Dictionary) -> void:
 	var target: Vector2 = beast.home
 	var power := clampf(e.n / 20.0, 0.15, 1.0)
 	if e.doubled:
+		fx.add("mark", 0.9, {"at": target + Vector2(0, -30), "suit": Cards.CLUBS})
 		for i in 2:
 			var from: Vector2 = _attack[i % _attack.size()].position + card_size / 2
 			fx.add("harpoon", 0.75, {"from": from, "to": target + Vector2(-34 + i * 68, -10 + i * 24)})
@@ -518,7 +522,7 @@ func _ev_held() -> void:
 	Sound.play("roar", 1.3)
 	await _wait(0.25)
 	Sound.play("anchor", 1.2)
-	fx.number(beast.home + Vector2(0, -40), "Held fast", Palette.CRAFT_LIGHT[2], 64)
+	fx.number(beast.home + Vector2(0, -40), "Held fast", Palette.ACCENT[2], 64)
 	_shake = 7
 	beast.settle(_d(0.35))
 	await _wait(0.5)
@@ -577,6 +581,7 @@ func _beast_attack(target: Vector2) -> void:
 func _ev_refresh(e: Dictionary) -> void:
 	Sound.play("beacon")
 	fx.screen(Color(1, 0.9, 0.6, 0.55), 0.8)
+	fx.add("mark", 1.1, {"at": beast.home, "suit": 4})
 	create_tween().tween_property(back, "flare", 0.0, _d(1.4)).from(1.0)
 	var pile: Vector2 = _at(piles, piles.discard_at())
 	for i in e.cards.size():
@@ -617,10 +622,10 @@ func _ev_arrive() -> void:
 	_show_beast()
 	Sound.play("arrive")
 	name_label.modulate.a = 0
-	immune_label.modulate.a = 0
+	immune_row.modulate.a = 0
 	var tw := create_tween()
 	tw.tween_property(name_label, "modulate:a", 1.0, _d(0.4))
-	tw.tween_property(immune_label, "modulate:a", 1.0, _d(0.3))
+	tw.tween_property(immune_row, "modulate:a", 1.0, _d(0.3))
 	fx.drops(Vector2(beast.home.x, _at(space, space.size).y - 30), Palette.FOAM, 26, 620)
 	await beast.rise(_d(1.0)).finished
 

@@ -35,7 +35,7 @@ func _draw() -> void:
 			draw_style_box(Palette.box(pair[1], int(minf(10, w / 2))), Rect2(inner.position, Vector2(w, inner.size.y)))
 	_text("Health %d of %d" % [roundi(health), full], bar.get_center(), 30, Palette.PAPER)
 	var box := Rect2(size.x - 164, 0, 164, h)
-	var c := Palette.DANGER.lerp(Palette.CRAFT_LIGHT[2], 1.0 - float(strike) / full_strike)
+	var c := Palette.DANGER.lerp(Palette.ACCENT[2], 1.0 - float(strike) / full_strike)
 	draw_style_box(Palette.box(Color(Palette.NIGHT, 0.85).lerp(c, bump * 0.6), 14, 2, c), box)
 	_text("Strike %d" % strike, box.get_center(), int(32 + bump * 8), c.lightened(0.15))
 

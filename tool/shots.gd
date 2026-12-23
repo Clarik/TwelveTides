@@ -49,13 +49,24 @@ func _initialize() -> void:
 		await shot("help")
 		main.close_panel()
 	if want_part("play"):
-		await fight(2, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(2, 3), c(1, 1), c(3, 10)], [c(2, 9)], "anchor", [0.30, 0.55, 0.95, 1.15])
-		await fight(4, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(1, 3), c(1, 1), 128 + 1], [c(0, 7)], "harpoon", [0.25, 0.62, 0.80, 0.95])
+		await fight(2, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(2, 3), c(1, 1), c(3, 10)], [c(2, 9)], "spades", [0.30, 0.55, 0.95, 1.15])
+		await fight(4, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(1, 3), c(1, 1), 128 + 1], [c(0, 7)], "clubs", [0.25, 0.62, 0.80, 0.95])
 	if want_part("strike"):
 		await strike()
 	if want_part("draw"):
 		await fight(9, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(3, 1), c(2, 10)], "immune", [0.5, 1.0])
-		await fight(8, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(1, 9)], "lamp", [0.55, 0.95, 1.3])
+		await fight(8, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(1, 9)], "diamonds", [0.55, 0.95, 1.3])
+	if want_part("joker"):
+		await position(6, [c(0, 7), c(1, 4), c(2, 9), 128 + 3])
+		main.table._on_joker()
+		await shot("joker-0")
+		main.table._on_joker()
+		await wait(0.35)
+		await shot("joker-1")
+		while main.table.busy:
+			await process_frame
+		await wait(0.3)
+		await shot("joker-2")
 	if want_part("end"):
 		await finish(true)
 		await finish(false)
@@ -68,8 +79,8 @@ func want_part(p: String) -> bool:
 	return only.is_empty() or only.has(p)
 
 
-func c(craft: int, n: int) -> int:
-	return Cards.crew(craft, n)
+func c(suit: int, n: int) -> int:
+	return Cards.crew(suit, n)
 
 
 func wait(sec: float) -> void:
@@ -146,10 +157,10 @@ func finish(win: bool) -> void:
 	var g := await position(8 if win else 9, [c(0, 7), c(1, 4)] if win else [c(0, 2), c(3, 1)], 14 if win else 40)
 	if win:
 		g.tide = 11
-		g.charges_used = 1
+		g.jokers_used = 1
 		main.table._show_beast()
 	else:
-		g.charges = 0
+		g.jokers = 0
 	main.table._on_card(g.hand[0])
 	main.table._on_act()
 	if win:
