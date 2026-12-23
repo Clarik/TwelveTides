@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$GODOT_PROJECT_NAME</title>
+<!--ICON-->
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1824; touch-action: none; }
+#canvas { display: block; outline: none; }
+#status {
+	position: fixed; inset: 0; display: flex; flex-direction: column; gap: 28px;
+	align-items: center; justify-content: center; background: #0e1824; color: #f2e8d5;
+	font: 18px/1.5 Georgia, serif; text-align: center;
+}
+#status h1 { margin: 0; font-size: 44px; font-weight: normal; }
+#status progress { width: min(320px, 70vw); height: 8px; border: 0; border-radius: 4px; background: #1d4257; overflow: hidden; accent-color: #f2c14e; }
+#status progress::-webkit-progress-bar { background: #1d4257; }
+#status progress::-webkit-progress-value { background: #f2c14e; }
+#status progress::-moz-progress-bar { background: #f2c14e; }
+#status p { margin: 0 24px; max-width: 34em; white-space: pre-line; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="status" role="status">
+	<h1>$GODOT_PROJECT_NAME</h1>
+	<progress id="progress" aria-label="Loading"></progress>
+	<p id="notice" hidden></p>
+</div>
+<noscript>This game needs JavaScript.</noscript>
+<!--FILES-->
+<script>
+// Everything the game needs is inside this page, because browsers don't let a
+// page opened from disk read the files beside it. The engine still asks for its
+// files by name; these stand-ins answer from the page.
+const PACKED = { 'index.wasm': 'application/wasm', 'index.pck': 'application/octet-stream' };
+const nameOf = (what) => String(what && what.url || what).split(/[?#]/)[0].split('/').pop();
+
+const plainFetch = window.fetch;
+window.fetch = function (what, options) {
+	const name = nameOf(what);
+	if (!(name in PACKED)) {
+		return plainFetch.call(window, what, options);
+	}
+	const text = atob(document.getElementById(name).textContent.trim());
+	const bytes = new Uint8Array(text.length);
+	for (let i = 0; i < text.length; i++) {
+		bytes[i] = text.charCodeAt(i);
+	}
+	const open = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+	return Promise.resolve(new Response(open, { headers: { 'Content-Type': PACKED[name] } }));
+};
+
+if (window.AudioWorklet) {
+	const plainAdd = AudioWorklet.prototype.addModule;
+	AudioWorklet.prototype.addModule = function (path, options) {
+		const packed = document.getElementById(nameOf(path));
+		if (!packed) {
+			return plainAdd.call(this, path, options);
+		}
+		// A data address, because a page opened from disk may not load its own blobs here.
+		return plainAdd.call(this, 'data:text/javascript;charset=utf-8,' + encodeURIComponent(packed.textContent), options);
+	};
+}
+
+// Service workers don't exist for pages opened from disk; asking for one is an error.
+if (location.protocol === 'file:' && window.ServiceWorkerContainer) {
+	ServiceWorkerContainer.prototype.getRegistration = () => Promise.resolve(undefined);
+}
+
+// Smooth edges: draw more pixels than the screen has and let the browser shrink
+// them, within a limit. If that turns out too slow here, draw one for one.
+const plainRatio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+let smooth = true;
+Object.defineProperty(window, 'devicePixelRatio', {
+	configurable: true,
+	get: () => {
+		const real = plainRatio.get.call(window);
+		const most = Math.sqrt(6e6 / Math.max(1, innerWidth * innerHeight));
+		return smooth ? Math.max(real, Math.min(2, most)) : real;
+	},
+});
+function watchSpeed() {
+	let frames = 0;
+	let spent = 0;
+	let last = 0;
+	requestAnimationFrame(function look(now) {
+		const gap = now - last;
+		last = now;
+		if (gap < 1000) {  // longer gaps are a hidden tab, not a slow one
+			frames += 1;
+			spent += gap;
+		}
+		if (spent < 3000) {
+			requestAnimationFrame(look);
+		} else if (frames / spent < 0.04) {  // under 40 a second
+			smooth = false;
+		}
+	});
+}
+
+// Quiet while the tab is hidden, like the phone version in the background.
+const sounds = [];
+if (window.AudioContext) {
+	window.AudioContext = class extends window.AudioContext {
+		constructor(options) {
+			super(options);
+			sounds.push(this);
+		}
+	};
+	document.addEventListener('visibilitychange', () => {
+		for (const s of sounds) {
+			if (document.hidden && s.state === 'running') {
+				s.quiet = true;
+				s.suspend();
+			} else if (!document.hidden && s.quiet) {
+				s.quiet = false;
+				s.resume();
+			}
+		}
+	});
+}
+</script>
+<script src="$GODOT_URL"></script>
+<script>
+const progress = document.getElementById('progress');
+
+function fail(why) {
+	console.error(why);
+	const notice = document.getElementById('notice');
+	notice.textContent = why && why.message || String(why);
+	notice.hidden = false;
+	progress.hidden = true;
+}
+
+const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+if (!window.DecompressionStream) {
+	missing.push('DecompressionStream');
+}
+if (missing.length > 0) {
+	fail('This browser is missing something the game needs. An up-to-date Chrome, Edge or Firefox should work.\n' + missing.join('\n'));
+} else {
+	// Let the page show itself before the heavy work starts.
+	requestAnimationFrame(() => setTimeout(() => {
+		new Engine($GODOT_CONFIG).startGame({
+			onProgress: (now, total) => {
+				if (total > 0) {
+					progress.max = total;
+					progress.value = now;
+				}
+			},
+		}).then(() => {
+			document.getElementById('status').remove();
+			for (const name in PACKED) {
+				document.getElementById(name).remove();
+			}
+			watchSpeed();
+		}, fail);
+	}, 0));
+}
+</script>
+</body>
+</html>

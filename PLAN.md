@@ -62,6 +62,10 @@ The jacks, queens and kings. Three waves of four, one of each suit, in random or
 | Deep | Queens | 30 | 15 | Ferry Crab, Widow Ray, The Drowned Choir, Glass Squid |
 | Abyss | Kings | 40 | 20 | Mother Kelp, The Blind Pilot, The Bell Below, The Undertow |
 
+### On a computer
+
+The same game as one file, `build/pc/index.html`, asked for by the user on 2026-12-23. It opens by double-clicking, with no server and no internet. Wide windows get their own layout: the whole hand in one row and the controls in a centred column. The browser keeps the saved voyage, separately from the phone.
+
 ### Not in version 1
 
 Multiplayer, iPhone, online leaderboards, accounts.
