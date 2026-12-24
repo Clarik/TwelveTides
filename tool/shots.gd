@@ -173,6 +173,9 @@ func position(id: int, hand: Array, health := -1) -> Game:
 				g.discard.append(card)
 			else:
 				g.deck.append(card)
+	for i in g.tide:
+		if not g.hand.has(Cards.TAMED_BASE + g.order[i]):
+			g.discard.insert(0, Cards.TAMED_BASE + g.order[i])
 	main._open_table(g, false)
 	await wait(0.6)
 	while main.table == null or main.table.busy:

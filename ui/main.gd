@@ -20,6 +20,7 @@ var _time := 0.0
 var _frames := 0      # drawn since _since, to see whether this phone keeps up
 var _since := 0
 var _slow := 0
+var _told := false    # that saving doesn't work
 
 @onready var menu: Control = $Menu
 @onready var back: Control = $Back
@@ -94,6 +95,9 @@ func _count_frame() -> void:
 func _process(delta: float) -> void:
 	if OS.has_feature("mobile"):
 		_count_frame()
+	if Store.trouble and not _told and panels.is_empty() and not veil.visible and not (table and table.busy):
+		_told = true
+		_warn_unsaved()
 	if veil.visible:
 		_time += delta
 		var m := veil.material as ShaderMaterial
@@ -409,7 +413,16 @@ func _pause() -> void:
 	_button(col, "How to play", _help)
 	_button(col, "Settings", _settings)
 	_button(col, "Main menu", _to_menu)
-	_center(_text(col, "Your game is saved after every move. You can close it and continue later.", false, 26))
+	_center(_text(col, "This game isn't being saved. If you close it, it will be lost." if Store.trouble
+		else "Your game is saved after every move. You can close it and continue later.", false, 26))
+
+
+func _warn_unsaved() -> void:
+	var col := open_panel("Saving isn't working")
+	_center(_text(col, "You can keep playing, but the game will be lost when you close it."))
+	_center(_text(col, "Your browser isn't keeping data for this page. A private window does that, and so does a setting that blocks cookies or site data." if OS.has_feature("web")
+		else "The storage may be full.", false, 26))
+	_button(col, "OK", close_panel, true)
 
 
 ## What is in a pile. Discards are face up. The deck's cards are those not in

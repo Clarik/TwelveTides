@@ -487,7 +487,8 @@ func _loss_with_jokers() -> void:
 		dice.seed = s
 		var g := Game.new()
 		g.start(s, Beasts.EASY)
-		g.deck = g.deck.slice(0, s % 7)   # nearly used up
+		g.discard = g.deck.slice(s % 7)   # the deck is nearly used up
+		g.deck = g.deck.slice(0, s % 7)
 		while not g.is_over():
 			if g.phase == Game.Phase.PLAY and g.jokers > 0:
 				for pick: Array[int] in g.legal_plays():
@@ -583,13 +584,24 @@ func test_bad_saves_are_refused() -> void:
 	g.start(1, 1)
 	var good := g.to_dict()
 	ok(not g.from_dict({}), "empty")
-	for change: Array in [["hand", null], ["version", 1], ["tide", 12], ["deck", "x"], ["phase", 9], ["order", [1, 2]], ["health", "full"], ["hand", [1, 1]]]:
+	ok(_copy(g) != null and Game.new().from_dict(good), "a good one is taken")
+	var twice: Array = good.deck.duplicate()
+	twice[0] = twice[1]
+	for change: Array in [["hand", null], ["version", 1], ["tide", 12], ["deck", "x"], ["phase", 9], ["order", [1, 2]], ["health", "full"], ["hand", [1, 1]],
+			["version", null], ["version", []], ["version", "3"], ["phase", 1.5], ["phase", Game.Phase.WON], ["order", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
+			["order", [4, 5, 6, 7, 0, 1, 2, 3, 8, 9, 10, 11]], ["deck", []], ["deck", twice], ["deck", [999]], ["hand", []], ["hand", [-5]], ["discard", [128]],
+			["health", 0], ["health", 21], ["health", NAN], ["health", INF], ["shield", -1], ["jokers", 3], ["jokers", -1], ["tide", 1], ["rng_seed", 5], ["rng_state", "x"]]:
 		var d := good.duplicate(true)
 		if change[1] == null:
 			d.erase(change[0])
 		else:
 			d[change[0]] = change[1]
 		ok(not g.from_dict(d), "bad %s" % change[0])
+	var stuck := good.duplicate(true)
+	stuck.phase = Game.Phase.STRIKE
+	ok(Game.new().from_dict(stuck), "a strike to cover")
+	stuck.shield = 10
+	ok(not Game.new().from_dict(stuck), "but not one of nothing")
 	eq(g.to_dict(), good, "and the game is untouched")
 
 

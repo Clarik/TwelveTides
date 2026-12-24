@@ -70,6 +70,7 @@ func _initialize() -> void:
 	await play_again()
 	await warnings()
 	await low_deck()
+	await no_saving()
 	await close_and_continue()
 	where = "slow phone"
 	var was := root.content_scale_mode
@@ -631,6 +632,48 @@ func deal(hand: Array, deck: Array, jokers: int, defend := false) -> Game:
 	await wait(0.8)
 	await settle()
 	return g
+
+
+## A full phone or a browser that keeps nothing: say so, and don't lose the game.
+func no_saving() -> void:
+	where = "no saving"
+	main._show_menu()
+	await press("New game")
+	await wait(0.5)
+	await press("Easy")
+	await wait(1.2)
+	await settle()
+	ok(not store.trouble and main.panels.is_empty(), "no trouble yet")
+	var real: String = store.folder
+	store.folder = real + "not/there/"
+	var g: Game = main.table.g
+	await tap_on(main.table.views[main.table._sorted_hand()[0]])
+	await tap_on(main.table.act)
+	ok(store.trouble, "notices that saving failed")
+	await settle()
+	ok(main.panels.size() == 1, "and says so once the attack is over")
+	if not main.panels.is_empty():
+		check_fits(main.panels.back(), "saving isn't working")
+		await press("OK")
+	await wait(0.6)
+	ok(main.panels.is_empty(), "once is enough")
+	main._pause()
+	await wait(0.4)
+	var told: Array = main.panels.back().find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.text.contains("isn't being saved"))
+	ok(told.size() == 1, "the pause panel tells the truth")
+	check_fits(main.panels.back(), "paused without saving")
+	await press("Main menu")
+	await wait(1.2)
+	var left := JSON.stringify(g.to_dict())
+	await press("Continue")
+	await wait(1.2)
+	await settle()
+	ok(JSON.stringify(main.table.g.to_dict()) == left, "the menu still has the game")
+	store.folder = real
+	store.save_run(main.table.g)
+	ok(not store.trouble and JSON.stringify(store.load_run().to_dict()) == left, "saving again as soon as it can")
+	main._to_menu()
+	await wait(1.0)
 
 
 ## What the screen says when the deck is nearly used up.

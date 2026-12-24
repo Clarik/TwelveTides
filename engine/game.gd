@@ -328,32 +328,13 @@ func to_dict() -> Dictionary:
 
 ## Returns false and changes nothing if the data isn't a usable save.
 func from_dict(d: Dictionary) -> bool:
-	if int(d.get("version", 0)) == 2:  # 1.0.0 called the jokers charges
+	if _whole(d.get("version")) and int(d.version) == 2:  # 1.0.0 called the jokers charges
 		d = d.duplicate()
 		d["version"] = SAVE_VERSION
 		d["jokers"] = d.get("charges")
 		d["jokers_used"] = d.get("charges_used")
-	if int(d.get("version", 0)) != SAVE_VERSION or not d.has("rng_seed") or not d.has("rng_state"):
+	if not _sound(d):
 		return false
-	var seen := {}
-	for key in _LISTS:
-		if not d.get(key) is Array:
-			return false
-		for v: Variant in d[key]:
-			if not (v is float or v is int):
-				return false
-			if key != "order":
-				if seen.has(int(v)):
-					return false
-				seen[int(v)] = true
-	for key in _NUMBERS:
-		if not (d.get(key) is float or d.get(key) is int):
-			return false
-	if d.order.size() != 12 or int(d.tide) < 0 or int(d.tide) > 11 or int(d.phase) < 0 or int(d.phase) > Phase.LOST or int(d.difficulty) < 0 or int(d.difficulty) > 2:
-		return false
-	for v: Variant in d.order:
-		if int(v) < 0 or int(v) > 11:
-			return false
 	for key in _LISTS:
 		var list: Array[int] = get(key)
 		list.clear()
@@ -365,3 +346,53 @@ func from_dict(d: Dictionary) -> bool:
 	rng.state = str(d.rng_state).to_int()
 	events.clear()
 	return true
+
+
+## JSON gives every number back as a float.
+static func _whole(v: Variant) -> bool:
+	return v is int or (v is float and v == floorf(v) and absf(v) < 1e9)
+
+
+## Could this have been a real game? A damaged save must not open as a broken one.
+static func _sound(d: Dictionary) -> bool:
+	for key: String in _NUMBERS + (["version"] as Array[String]):
+		if not _whole(d.get(key)):
+			return false
+	for key in _LISTS:
+		if not d.get(key) is Array or not (d[key] as Array).all(_whole):
+			return false
+	for key: String in ["rng_seed", "rng_state"]:
+		if not (d.get(key) is String and (d[key] as String).is_valid_int()):
+			return false
+	if int(d.version) != SAVE_VERSION or d.order.size() != 12 or d.hand.size() > Beasts.HAND_LIMIT:
+		return false
+	for limit: Array in [["difficulty", 2], ["phase", Phase.LOST], ["tide", 11], ["shield", 1000], ["jokers", 2], ["jokers_used", 2], ["turns_total", 100000], ["clean_total", 12]]:
+		if int(d[limit[0]]) < 0 or int(d[limit[0]]) > limit[1]:
+			return false
+	# Four jacks, four queens, four kings
+	var met := {}
+	for i in 12:
+		var id := int(d.order[i])
+		if id < 0 or id > 11 or Beasts.wave_of(id) != i / 4 or met.has(id):
+			return false
+		met[id] = true
+	# Every card in exactly one place, and of the beasts only the beaten ones
+	var won := int(d.phase) == Phase.WON
+	var want := Cards.full_crew()
+	for i in int(d.tide) + (1 if won else 0):
+		want.append(Cards.TAMED_BASE + int(d.order[i]))
+	var got: Array[int] = []
+	for key: String in ["deck", "hand", "in_play", "discard"]:
+		for v: Variant in d[key]:
+			got.append(int(v))
+	want.sort()
+	got.sort()
+	if got != want:
+		return false
+	var wave := Beasts.wave_of(int(d.order[int(d.tide)]))
+	if int(d.health) < (0 if won else 1) or int(d.health) > Beasts.HEALTH[wave]:
+		return false
+	# There is something to do
+	if int(d.phase) == Phase.STRIKE and int(d.shield) >= Beasts.STRIKE[wave]:
+		return false
+	return int(d.phase) != Phase.PLAY or not d.hand.is_empty() or int(d.jokers) > 0
