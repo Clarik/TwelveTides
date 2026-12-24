@@ -5,6 +5,7 @@ const Game := preload("res://engine/game.gd")
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
 const Bot := preload("res://engine/bot.gd")
+const Advice := preload("res://engine/advice.gd")
 
 const C := Cards.CLUBS
 const D := Cards.DIAMONDS
@@ -379,6 +380,110 @@ func test_card_names() -> void:
 	eq(faces.size(), 12, "twelve different face cards")
 	for want in ["Jack of spades", "Queen of hearts", "King of clubs"]:
 		ok(faces.has(want), want)
+
+
+## Every way to cover a strike, tried one by one.
+func _covers(g: Game) -> Array:
+	var out: Array = []
+	for mask in range(1, 1 << g.hand.size()):
+		var pick: Array[int] = []
+		for i in g.hand.size():
+			if mask & (1 << i):
+				pick.append(g.hand[i])
+		if g.total_of(pick) >= g.strike_now():
+			out.append(pick)
+	return out
+
+
+func _copy(g: Game) -> Game:
+	var copy := Game.new()
+	copy.from_dict(g.to_dict())
+	return copy
+
+
+func test_cheapest_cover() -> void:
+	var g := fight(GULPER, [c(C, 1), c(S, 9), c(S, 4), c(C, 6), c(H, 10)])
+	eq(Advice.cheapest_cover(g), ints([]), "nothing to cover on your own turn")
+	g.play(ints([c(C, 1)]))
+	eq(Advice.cheapest_cover(g), ints([c(H, 10)]), "one 10 rather than 6 and 4")
+	g = fight(GULPER, [c(C, 1), c(S, 3)])
+	g.play(ints([c(C, 1)]))
+	eq(Advice.cheapest_cover(g), ints([]), "nothing if the hand can't do it")
+	for s in 80:
+		g = Game.new()
+		g.start(s, s % 3)
+		while not g.is_over():
+			if g.phase == Game.Phase.STRIKE:
+				var pick := Advice.cheapest_cover(g)
+				var all := _covers(g)
+				eq(pick.is_empty(), all.is_empty(), "finds a cover when there is one")
+				if not pick.is_empty():
+					var total := g.total_of(pick)
+					ok(all.all(func(o: Array) -> bool:
+						var t := g.total_of(ints(o))
+						return t > total or (t == total and o.size() >= pick.size())), "no cheaper cover")
+					ok(_copy(g).take_strike(pick), "and the game accepts it")
+			Bot.step(g)
+
+
+## The warning must be right both ways: always lost when it warns, and always a
+## way on when it doesn't and no card is drawn.
+func test_certain_loss() -> void:
+	var warned := {"": 0, "strike": 0, "cards": 0}
+	for s in 700:
+		var g := Game.new()
+		g.start(s, Beasts.HARD)
+		while not g.is_over():
+			if g.phase == Game.Phase.PLAY and g.hand.size() <= 6:
+				for pick: Array[int] in g.legal_plays():
+					var why := Advice.certain_loss(g, pick)
+					if why == "" and g.preview(pick).draw > 0:
+						continue
+					warned[why] += 1
+					var after := _copy(g)
+					after.play(pick)
+					var alive := after.phase == Game.Phase.PLAY or after.phase == Game.Phase.WON
+					if after.phase == Game.Phase.STRIKE:
+						for cover: Array in _covers(after):
+							var end := _copy(after)
+							end.take_strike(ints(cover))
+							alive = alive or end.phase == Game.Phase.PLAY
+							if alive:
+								break
+					eq(alive, why == "", "seed %d, hand %s, played %s" % [s, g.hand, pick])
+			Bot.step(g)
+	for why: String in warned:
+		ok(warned[why] > 50, "met '%s' often enough (%d)" % [why, warned[why]])
+	var safe := fight(GULPER, [c(C, 1), c(S, 2)])
+	eq(Advice.certain_loss(safe, ints([c(C, 1)])), "", "never with a joker left")
+
+
+func test_left_in_deck() -> void:
+	for s in 40:
+		var g := Game.new()
+		g.start(s, s % 3)
+		while not g.is_over():
+			eq(Advice.left_in_deck(g), Advice.by_suit(g.deck), "what's out of sight is what's in the deck")
+			Bot.step(g)
+
+
+func test_sorting() -> void:
+	var tamed := Cards.TAMED_BASE + GULPER   # jack of diamonds, worth 10
+	var hand := ints([c(H, 3), tamed, c(D, 10), c(C, 9), c(S, 3)])
+	eq(Advice.by_suit(hand), ints([c(C, 9), c(D, 10), tamed, c(S, 3), c(H, 3)]), "by suit")
+	eq(Advice.by_number(hand), ints([c(S, 3), c(H, 3), c(C, 9), c(D, 10), tamed]), "by number")
+	eq(hand[0], c(H, 3), "the hand itself is left alone")
+
+
+func test_recall_shows_the_new_top() -> void:
+	var g := fight(EEL, [c(H, 2), c(S, 10)], [c(C, 1), c(C, 2), c(C, 3)])
+	g.play(ints([c(H, 2)]))
+	var e: Dictionary = g.events.filter(func(x: Dictionary) -> bool: return x.kind == "recall")[0]
+	eq(e.top, g.discard.back(), "the card left on top")
+	g = fight(EEL, [c(H, 5), c(S, 10)], [c(C, 1), c(C, 2)])
+	g.play(ints([c(H, 5)]))
+	e = g.events.filter(func(x: Dictionary) -> bool: return x.kind == "recall")[0]
+	eq(e.top, -1, "an emptied pile has none")
 
 
 ## Voyages saved by version 1.0.0 must still open.

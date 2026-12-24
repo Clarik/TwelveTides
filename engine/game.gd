@@ -256,7 +256,8 @@ func _recall(n: int) -> void:
 	for i in n:
 		back.append(discard.pop_back())
 	deck = back + deck
-	_event("recall", {"n": n})
+	# The pile goes back face up, so its new top card is in sight.
+	_event("recall", {"n": n, "top": discard.back() if not discard.is_empty() else -1})
 
 
 func _begin_fight() -> void:
