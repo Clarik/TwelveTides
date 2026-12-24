@@ -72,6 +72,7 @@ func _initialize() -> void:
 			await shot(which)
 			main.close_panel()
 			await wait(0.3)
+		store.save_run(main.table.g)   # so the menu offers to continue it
 		main._to_menu()
 		await wait(0.25)
 		await shot("tide-0")
@@ -79,6 +80,9 @@ func _initialize() -> void:
 		await shot("tide-1")
 		await wait(1.0)
 		await shot("menu-again")
+		main._choose_level()
+		await wait(0.4)
+		await shot("levels-again")
 	if want_part("play"):
 		await fight(2, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(2, 3), c(1, 1), c(3, 10)], [c(2, 9)], "spades", [0.30, 0.62, 0.95, 1.32])
 		await fight(4, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(1, 3), c(1, 1), 128 + 1], [c(0, 7)], "clubs", [0.62, 0.74, 0.86, 1.0])

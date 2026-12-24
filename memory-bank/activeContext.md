@@ -4,7 +4,7 @@ Last update: 2026-12-24.
 
 ## Now
 
-Version 1.3.0 (code 4) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
+Version 1.3.1 (code 5) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
 
 1.3.0 answers "make the game better in terms of UI and gameplay, makes no mistakes" and "I want the animation more beautiful and smooth". The rules did not change; the engine was checked again against the publisher's PDF. New:
 
@@ -13,6 +13,8 @@ Version 1.3.0 (code 4) is built, for phones `build/twelve-tides.apk` and for com
 - Sort by suit or number, twelve pips for the voyage, a face-up discard pile, both piles can be looked through, records per level.
 - Scenery and beasts lit by shaders, cards and view on springs, new effects, water rising and draining between screens.
 - Fixed: face cards on the table (since 1.2.0 and before) lost their picture and suit to the wrong spot.
+
+1.3.1 answers "please add continue and play new, so if I close I can continue my saves". Continuing already worked, but the button was hidden until there was a save, so the user couldn't know. Now Continue is always on the menu (greyed out as "no saved game"), and the screens say "game" and "New game" instead of "voyage" (the code still says voyage). There is one saved game; a new one replaces it, and the New game panel says so.
 
 Earlier: 1.2.0 added the PC page and the wide layout. 1.1.0 replaced the invented symbols of 1.0.0 with a normal deck. Voyages saved by 1.0.0 still open (`from_dict` reads save version 2).
 

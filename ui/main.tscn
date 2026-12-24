@@ -90,7 +90,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 100)
 layout_mode = 2
 focus_mode = 3
-text = "New voyage"
+text = "New game"
 
 [node name="Help" type="Button" parent="Menu/Safe/Rows/Buttons"]
 unique_name_in_owner = true

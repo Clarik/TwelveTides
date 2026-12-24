@@ -342,9 +342,9 @@ func _explain(p: Dictionary, doom: String) -> bool:
 		parts.append("strike falls to %d" % p.strike)
 	hint.text = ", ".join(parts) + "."
 	if doom == "strike":
-		hint.text += "\nThis ends the voyage: you'd have %d to cover its %d." % [p.cover, p.strike]
+		hint.text += "\nThis ends the game: you'd have %d to cover its %d." % [p.cover, p.strike]
 	elif doom == "cards":
-		hint.text += "\nThis ends the voyage: you'd have no cards left."
+		hint.text += "\nThis ends the game: you'd have no cards left."
 	elif p.clean:
 		hint.text += "\nExactly enough: it joins your deck!"
 	elif p.beaten:

@@ -150,10 +150,11 @@ func _show_menu() -> void:
 	var run := Store.load_run()
 	beast.id = run.beast() if run else randi() % 12
 	beast.show()
-	continue_button.visible = run != null
-	if run:
-		continue_button.text = "Continue: tide %d, %s" % [run.tide + 1, Beasts.DIFFICULTY_NAMES[run.difficulty]]
+	# Always there, so players can see that a game can be continued.
+	continue_button.disabled = run == null
+	continue_button.text = "Continue: %s" % (_where(run) if run else "no saved game")
 	# Only one solid button at a time: the likeliest next step.
+	continue_button.theme_type_variation = &"MainButton" if run else &""
 	new_button.theme_type_variation = &"" if run else &"MainButton"
 	Sound.music("menu")
 
@@ -212,6 +213,10 @@ func _step_back() -> bool:
 
 
 # --- Voyages ---------------------------------------------------------------
+
+func _where(run: Game) -> String:
+	return "tide %d, %s" % [run.tide + 1, Beasts.DIFFICULTY_NAMES[run.difficulty]]
+
 
 func _continue() -> void:
 	var run := Store.load_run()
@@ -375,9 +380,10 @@ func _center(l: Label) -> Label:
 
 
 func _choose_level() -> void:
-	var col := open_panel("New voyage")
-	if Store.load_run():
-		_center(_text(col, "This replaces the voyage you haven't finished."))
+	var col := open_panel("New game")
+	var run := Store.load_run()
+	if run:
+		_center(_text(col, "This replaces your saved game (%s)." % _where(run)))
 	var about := ["2 jokers", "1 joker", "No jokers"]
 	for level in 3:
 		var n := level
@@ -389,7 +395,7 @@ func _choose_level() -> void:
 
 func _record(level: int) -> String:
 	var n: int = Store.voyages[level]
-	var line := "%d of %d %s won" % [Store.wins[level], n, "voyage" if n == 1 else "voyages"]
+	var line := "%d of %d %s won" % [Store.wins[level], n, "game" if n == 1 else "games"]
 	if Store.wins[level] == 0 and Store.best[level] >= 0:
 		line += ". Best: %d of 12 beasts" % Store.best[level]
 	return line
@@ -403,7 +409,7 @@ func _pause() -> void:
 	_button(col, "How to play", _help)
 	_button(col, "Settings", _settings)
 	_button(col, "Main menu", _to_menu)
-	_center(_text(col, "Your voyage is saved after every move.", false, 26))
+	_center(_text(col, "Your game is saved after every move. You can close it and continue later.", false, 26))
 
 
 ## What is in a pile. Discards are face up. The deck's cards are those not in
@@ -507,7 +513,7 @@ func _help() -> void:
 		_text(row, powers[suit])
 		col.add_child(row)
 	_text(col, "Its turn", true, 34)
-	_text(col, "If the beast is still up, it strikes. Discard cards that add up to its strike or more. If you can't, the light goes out and the voyage ends.")
+	_text(col, "If the beast is still up, it strikes. Discard cards that add up to its strike or more. If you can't, the light goes out and the game ends.")
 	_text(col, "Playing cards together", true, 34)
 	_example(col, [Cards.crew(0, 3), Cards.crew(1, 3), Cards.crew(3, 3)], "Cards with the same number, if they add up to 10 or less.")
 	_example(col, [Cards.crew(2, 1), Cards.crew(3, 7)], "Or an ace with any one other card.")
@@ -520,7 +526,7 @@ func _help() -> void:
 	_text(col, "Jokers", true, 34)
 	_text(col, "A joker discards your hand and draws 8 new cards. Use it before you attack or before you take a strike.")
 	_text(col, "Good to know", true, 34)
-	_text(col, "The deck is never reshuffled on its own, so save some diamonds and hearts. If you have no cards to play and no jokers, the voyage ends.")
+	_text(col, "The deck is never reshuffled on its own, so save some diamonds and hearts. If you have no cards to play and no jokers, the game ends.")
 	_text(col, "%s the deck or the discard pile to look through it. %s anywhere during an animation to speed it up." % (["Tap", "Tap"] if on_phone else ["Click", "Click"]))
 	if not on_phone:
 		_text(col, "Keys", true, 34)
@@ -548,7 +554,7 @@ func _result(g: Game) -> void:
 		var medal: String = ["Gold", "Silver", "Bronze"][g.jokers_used]
 		line = "All twelve beasts beaten on %s.\n%s light: %s." % [level, medal, ["no jokers used", "one joker used", "two jokers used"][g.jokers_used]]
 	else:
-		line = "%s ended your voyage at tide %d of 12, on %s." % [Beasts.NAMES[g.beast()], g.tide + 1, level]
+		line = "%s ended your game at tide %d of 12, on %s." % [Beasts.NAMES[g.beast()], g.tide + 1, level]
 	var trail := Track.new()
 	trail.show_game(g)
 	col.add_child(trail)
@@ -557,5 +563,5 @@ func _result(g: Game) -> void:
 		_center(_text(col, "Your best yet on %s!" % level, true, 30)).add_theme_color_override("font_color", Palette.GOLD)
 	_center(_text(col, "Turns taken: %d\nExact finishes: %d\n%s: %s" % [g.turns_total, g.clean_total, level, _record(g.difficulty)]))
 	var lvl := g.difficulty
-	_button(col, "Sail again", func() -> void: _start(lvl), true)
+	_button(col, "Play again", func() -> void: _start(lvl), true)
 	_button(col, "Main menu", _to_menu)

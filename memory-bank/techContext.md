@@ -15,6 +15,7 @@
 | `tool/build_web.sh` | Builds `build/pc/index.html`, about 18 MB |
 | `python3 test/test_web.py shots` | Plays that page from disk in Chromium and Firefox at once, about 2 minutes. Not part of `run.sh`. Needs `CHROME=/path`: the Playwright Chromium in `~/.cache` disappeared on 2026-12-23 |
 | `test/windows_browser.sh chrome edge` | Plays the page in the real Windows browsers, hidden, and times every frame; about 35 seconds each. Prints the folder with its pictures (in the Windows Temp folder; delete it afterwards) |
+| `test/windows_reopen.sh chrome close` | Starts a game in the real Windows browser, closes all of it (`close` or `kill`), opens it again and continues. `chrome` or `edge`, about 25 seconds; prints a Temp folder to delete |
 | `tool/make_audio.sh` | Rebuilds the music and effects |
 | `godot --path . --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 60 -s tool/shots.gd -- size=720x1600 only=menu` | Pictures of every screen in `shots/` (parts: menu, look, beasts, play, strike, draw, joker, end). Drawing is done in software: run at most three at once |
 | `godot --headless --path . -s tool/sheet.gd -- out.png 900 a.png b.png` | Puts pictures side by side |

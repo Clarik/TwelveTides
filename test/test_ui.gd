@@ -67,8 +67,9 @@ func _initialize() -> void:
 	await whole_voyage(find_seed(0, true), 0, true)
 	await whole_voyage(find_seed(1, false), 1, false)
 	await whole_voyage(find_seed(2, false), 2, false)
-	await sail_again()
+	await play_again()
 	await warnings()
+	await close_and_continue()
 	where = "slow phone"
 	var was := root.content_scale_mode
 	for fps in [60.0, 30.0, 30.0, 60.0, 30.0, 30.0]:
@@ -180,7 +181,11 @@ func find_seed(level: int, win: bool) -> int:
 
 func menu_and_panels() -> void:
 	where = "menu"
-	ok(not main.get_node("%Continue").visible, "nothing to continue yet")
+	var again: Button = main.get_node("%Continue")
+	ok(again.visible and again.disabled and again.text == "Continue: no saved game", "nothing to continue yet, and it says so")
+	await tap_on(again)
+	await wait(0.6)
+	ok(main.table == null and main.panels.is_empty(), "and tapping it does nothing")
 	ok(root.get_node("Sound").track == "menu", "menu music")
 	check_fits(main.get_node("Menu"), "menu")
 
@@ -225,7 +230,7 @@ func menu_and_panels() -> void:
 	ok(main.panels.is_empty(), "closes")
 
 	where = "levels"
-	await press("New voyage")
+	await press("New game")
 	await wait(0.4)
 	check_fits(main.panels.back(), "levels")
 	for text in ["Easy: 2", "Medium: 1", "Hard: No"]:
@@ -317,7 +322,7 @@ func check_choice() -> void:
 		var doom := Advice.certain_loss(g, t.chosen)
 		ok(t.meter.next_health == p.health_after and t.meter.next_strike == p.strike, "the bars promise what will happen")
 		ok(t.act.text == ("Attack anyway" if doom != "" else "Attack") and not t.act.disabled, "attack button: %s" % t.act.text)
-		ok(t.hint.text.contains("This ends the voyage") == (doom != ""), "warning: %s" % t.hint.text)
+		ok(t.hint.text.contains("This ends the game") == (doom != ""), "warning: %s" % t.hint.text)
 		if doom != "":
 			seen["warned " + doom] = true
 		elif g.jokers > 0 and p.draw == 0 and p.cover < p.strike:
@@ -491,7 +496,7 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 			break
 	ok(is_equal_approx(Engine.time_scale, 1), "the ending leaves the speed normal")
 	await key(KEY_ENTER)
-	await tap_on(button("Sail again"))
+	await tap_on(button("Play again"))
 	ok(main.panels.size() == 1 and main.panels.back().modulate.a < 1, "a stray tap or key doesn't skip the results")
 	await wait(0.8)
 	ok(main.panels.size() == 1 and main.table.g == g, "and the results stay")
@@ -579,12 +584,12 @@ func warnings() -> void:
 	await wait(1.0)
 
 
-func sail_again() -> void:
-	where = "sail again"
-	await press("Sail again")
+func play_again() -> void:
+	where = "play again"
+	await press("Play again")
 	await wait(1.2)
 	await settle()
-	ok(main.table.g.difficulty == 2 and main.table.g.tide == 0, "a new voyage on the same level")
+	ok(main.table.g.difficulty == 2 and main.table.g.tide == 0, "a new game on the same level")
 	check_table()
 	# Closing in the middle of an animation keeps the move
 	var c: int = main.table.g.hand[0]
@@ -600,3 +605,52 @@ func sail_again() -> void:
 	main._to_menu()
 	await wait(1.0)
 	ok(main.table == null, "leaving mid-animation is safe")
+
+
+## The whole game is closed and opened again, on the player's turn and on the
+## beast's, and carries on from the same cards.
+func close_and_continue() -> void:
+	where = "close and continue"
+	store.clear_run()
+	main._show_menu()
+	await press("New game")
+	await wait(0.5)
+	await press("Medium")
+	await wait(1.2)
+	await settle()
+	for closing in ["before the first move", "facing a strike"]:
+		var g: Game = main.table.g
+		if closing == "facing a strike":
+			# Anything but a ten, which could beat the Jack or stop its whole strike
+			var small: Array = main.table._sorted_hand().filter(func(c: int) -> bool: return Cards.number_of(c) < 10)
+			await tap_on(main.table.views[small[0]])
+			await tap_on(main.table.act)
+			ok(main.table.busy and g.phase == Game.Phase.STRIKE, "closed while the attack is still moving")
+		var left := JSON.stringify(g.to_dict())
+		var home := main.get_parent()
+		main.queue_free()
+		await wait(0.2)
+		Engine.time_scale = 1
+		main = load("res://ui/main.tscn").instantiate()
+		home.add_child(main)
+		main.on_phone = shape.y > shape.x
+		await wait(1.6)
+		var again: Button = main.get_node("%Continue")
+		ok(again.visible and not again.disabled and again.text == "Continue: tide 1, Medium", "%s: the menu offers it (%s)" % [closing, again.text])
+		check_fits(main.get_node("Menu"), "menu with a saved game")
+		# Looking at New game and thinking better of it loses nothing
+		await press("New game")
+		await wait(0.5)
+		var told: Array = main.panels.back().find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.text == "This replaces your saved game (tide 1, Medium).")
+		ok(told.size() == 1, "%s: a new game warns first" % closing)
+		check_fits(main.panels.back(), "levels with a saved game")
+		await key(KEY_ESCAPE)
+		await wait(0.4)
+		ok(JSON.stringify(store.load_run().to_dict()) == left, "%s: still saved" % closing)
+		await press("Continue")
+		await wait(1.2)
+		await settle()
+		ok(JSON.stringify(main.table.g.to_dict()) == left, "%s: the same game goes on" % closing)
+		check_table()
+	main._to_menu()
+	await wait(1.0)

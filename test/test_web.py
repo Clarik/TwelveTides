@@ -401,7 +401,7 @@ def run(b, address):
     print(f"  {PART}: opened in {time.time() - t - 4.5:.1f} s")
     b.picture("menu")
     mid = W / K / 2
-    b.click(438, 790)  # New voyage
+    b.click(438, 790)  # New game
     b.wait(1.2)
     loud = 0
     for _ in range(8):
