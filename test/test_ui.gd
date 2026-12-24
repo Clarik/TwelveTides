@@ -5,6 +5,7 @@ extends SceneTree
 
 const Game := preload("res://engine/game.gd")
 const Bot := preload("res://engine/bot.gd")
+const Advice := preload("res://engine/advice.gd")
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
 const Layout := preload("res://ui/layout.gd")
@@ -19,6 +20,8 @@ var skip := 0
 ## The screens run in their own viewport, because a headless window has no size.
 var screen: SubViewport
 var shape := Vector2i.ZERO
+## What the voyages happened to show, so a check that never ran is noticed.
+var seen := {}
 
 
 func _initialize() -> void:
@@ -47,6 +50,8 @@ func _initialize() -> void:
 	store.last_level = 0
 	store.wins = [0, 0, 0]
 	store.voyages = [0, 0, 0]
+	store.best = [-1, -1, -1]
+	store.by_number = false
 	main = load("res://ui/main.tscn").instantiate()
 	screen.add_child(main)
 	main.on_phone = want.y > want.x
@@ -57,6 +62,10 @@ func _initialize() -> void:
 	await whole_voyage(find_seed(1, false), 1, false)
 	await whole_voyage(find_seed(2, false), 2, false)
 	await sail_again()
+	await warnings()
+	where = "coverage"
+	for what in ["picked", "warned strike", "warned cards", "needs joker", "keys", "hurried", "deck", "discard", "sorted", "exact"]:
+		ok(seen.has(what), "never saw: %s" % what)
 	root.get_node("Sound").process_mode = Node.PROCESS_MODE_DISABLED
 	for p in root.get_node("Sound").get_children():
 		p.stop()
@@ -238,6 +247,12 @@ func check_table() -> void:
 		rects.append(r)
 	ok(roundi(t.meter.health) == g.health, "health bar %s, really %d" % [t.meter.health, g.health])
 	ok(t.meter.strike == g.strike_now(), "strike %d, really %d" % [t.meter.strike, g.strike_now()])
+	ok(t.piles.top == (g.discard.back() if not g.discard.is_empty() else -1), "top discard %d" % t.piles.top)
+	ok(t.track._beaten == g.tide and t.track._suits.size() == g.tide + 1 and t.track._suits.back() == g.beast_suit(), "the voyage track is right")
+	ok(t.track.size.x >= t.track.custom_minimum_size.x, "the voyage track fits")
+	ok(t.meter.next_health == -1 and t.meter.next_strike == -1, "nothing chosen, nothing promised")
+	ok(is_equal_approx(Engine.time_scale, 1), "back to normal speed")
+	ok(t.joker_row.get_children().filter(func(k: Control) -> bool: return k.lit).size() == g.jokers, "jokers shown")
 	ok(t.piles.deck == g.deck.size() and t.piles.discard == g.discard.size(), "piles %d and %d, really %d and %d" % [t.piles.deck, t.piles.discard, g.deck.size(), g.discard.size()])
 	var on_table: Array = t.piles.played.duplicate()
 	var in_play := g.in_play.duplicate()
@@ -248,6 +263,95 @@ func check_table() -> void:
 	ok(t.cards_layer.get_child_count() == g.hand.size(), "no stray cards (%d)" % t.cards_layer.get_child_count())
 	ok(t.space.size.y > 200, "room for the beast (%d)" % t.space.size.y)
 	check_fits(t.get_node("Safe"), "table")
+
+
+## What the screen says about the chosen cards must be what the engine will do.
+func check_choice() -> void:
+	var t: Control = main.table
+	var g: Game = t.g
+	if g.phase == Game.Phase.PLAY:
+		var p := g.preview(t.chosen)
+		var doom := Advice.certain_loss(g, t.chosen)
+		ok(t.meter.next_health == p.health_after and t.meter.next_strike == p.strike, "the bars promise what will happen")
+		ok(t.act.text == ("Attack anyway" if doom != "" else "Attack") and not t.act.disabled, "attack button: %s" % t.act.text)
+		ok(t.hint.text.contains("This ends the voyage") == (doom != ""), "warning: %s" % t.hint.text)
+		if doom != "":
+			seen["warned " + doom] = true
+		elif g.jokers > 0 and p.draw == 0 and p.cover < p.strike:
+			ok(t.hint.text.contains("need a joker"), "says a joker is needed: %s" % t.hint.text)
+			seen["needs joker"] = true
+		if p.clean:
+			ok(t.hint.text.contains("Exactly enough"), "says it is exact: %s" % t.hint.text)
+			seen["exact"] = true
+	elif g.total_of(g.hand) >= g.strike_now():
+		var have := g.total_of(t.chosen)
+		ok(t.act.disabled == (have < g.strike_now()), "discard button only when covered")
+		ok(t.act.text.begins_with("Discard %d" % have), "discard button: %s" % t.act.text)
+
+
+## "Pick for me" chooses a legal cover, never discards by itself.
+func pick_for_me() -> void:
+	var t: Control = main.table
+	var g: Game = t.g
+	ok(t.act.text == "Pick for me" and not t.act.disabled, "offers to pick")
+	var before := JSON.stringify(g.to_dict())
+	await tap_on(t.act)
+	await tap_on(t.act)   # an impatient second tap
+	ok(JSON.stringify(g.to_dict()) == before, "picking discards nothing, even on a double tap")
+	ok(t.chosen == Advice.cheapest_cover(g) and g.total_of(t.chosen) >= g.strike_now(), "picks enough: %s" % [t.chosen])
+	await wait(0.5)
+	check_choice()
+	for c: int in t.chosen.duplicate():
+		await tap_on(t.views[c])
+	ok(t.chosen.is_empty(), "and can be undone")
+	await wait(0.3)
+	seen["picked"] = true
+
+
+func look_through_piles() -> void:
+	var t: Control = main.table
+	var g: Game = t.g
+	for which in ["deck", "discard"]:
+		var spot: Vector2 = t.piles.deck_at() if which == "deck" else t.piles.discard_at()
+		await tap(t.piles.global_position + spot)
+		await wait(0.4)
+		ok(main.panels.size() == 1, "%s opens" % which)
+		if main.panels.is_empty():
+			return
+		check_fits(main.panels.back(), which)
+		var shown: Array = []
+		for row: Control in main.panels.back().find_children("*", "Control", true, false):
+			if row.get_script() == preload("res://ui/card_row.gd"):
+				shown.append_array(row.cards)
+				ok(row.step() * (row.cards.size() - 1) + row.MINI.x <= row.size.x + 1, "%s: the cards fit in the row" % which)
+				ok(row.cards.size() < 2 or row.step() > 26, "%s: every corner can be read (%s)" % [which, row.step()])
+		var really: Array = (g.deck if which == "deck" else g.discard).duplicate()
+		var in_order: bool = shown == really and really.size() > 3
+		shown.sort()
+		really.sort()
+		ok(shown == really, "%s shows %s, really %s" % [which, shown, really])
+		ok(which != "deck" or not in_order, "the order of the deck stays secret")
+		seen[which] = true
+		await press("Done")
+		ok(main.panels.is_empty(), "%s closes" % which)
+		await wait(0.2)
+
+
+func sort_hand() -> void:
+	var t: Control = main.table
+	for how in ["number", "suit"]:
+		await tap_on(main.table.get_node("%Sort"))
+		await wait(0.5)
+		var want: Array[int] = Advice.by_number(t.g.hand) if how == "number" else Advice.by_suit(t.g.hand)
+		var seen_order := t.g.hand.duplicate() as Array[int]
+		seen_order.sort_custom(func(a: int, b: int) -> bool:
+			var pa: Vector2 = t.views[a].position
+			var pb: Vector2 = t.views[b].position
+			return pa.x < pb.x if absf(pa.y - pb.y) < 40 else pa.y < pb.y)
+		ok(seen_order == want, "sorted by %s: %s" % [how, seen_order])
+		ok(store.by_number == (how == "number"), "remembered")
+		check_table()
+	seen["sorted"] = true
 
 
 func whole_voyage(s: int, level: int, expect_win: bool) -> void:
@@ -280,8 +384,15 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 				ok(t.act.disabled, "can't attack with nothing chosen")
 				await tap_on(t.act)
 				ok(g.turns_total == 0, "and tapping it does nothing")
+			if g.phase == Game.Phase.STRIKE and g.total_of(g.hand) >= g.strike_now() and (moves < 6 or moves % 5 == 0):
+				await pick_for_me()
+			var by_key := moves % 3 == 2
 			for c: int in first.cards:
-				await tap_on(t.views[c])
+				if by_key:
+					await key((KEY_1 if moves % 2 else KEY_KP_1) + t._sorted_hand().find(c) as Key)
+				else:
+					await tap_on(t.views[c])
+				check_choice()
 			if moves == 1:  # changing your mind
 				var last: int = first.cards.back()
 				await tap_on(t.views[last])
@@ -294,8 +405,22 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 			ok(picked == wanted, "chose %s, wanted %s" % [picked, wanted])
 			await wait(0.2)
 			check_fits(t.get_node("Safe"), "choosing")
-			await tap_on(t.act)
-			# Taps during an animation must do nothing
+			if by_key:
+				await key(KEY_SPACE if moves % 2 else KEY_ENTER)
+				seen["keys"] = true
+			else:
+				await tap_on(t.act)
+			# Taps and keys during an animation only speed it up
+			if moves % 2 and not g.is_over():
+				ok(is_equal_approx(Engine.time_scale, 1), "normal speed at first")
+				match moves % 10:
+					1: await tap_on(t.act)
+					3: await key(KEY_ENTER)
+					5: await tap(t.space.get_global_rect().get_center())
+					7: await tap_on(t.get_node("%Sort"))
+					9: await tap(t.piles.global_position + t.piles.deck_at())
+				ok(t.busy and Engine.time_scale > 2, "hurried (move %d)" % moves)
+				seen["hurried"] = true
 			for c: int in g.hand.slice(0, 2):
 				if t.views.has(c):
 					await tap_on(t.views[c])
@@ -305,6 +430,10 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 		if g.is_over():
 			break
 		await settle()
+		if moves == 2 or moves == 9:
+			await look_through_piles()
+		if moves == 5:
+			await sort_hand()
 		if moves == 3 or moves == 8:
 			await resize_and_back(moves == 8)
 		if moves == 4 or moves == 11:
@@ -317,8 +446,13 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 		await process_frame
 		if not main.panels.is_empty():
 			break
-	await wait(0.5)
-	ok(not main.panels.is_empty(), "results appear")
+	ok(is_equal_approx(Engine.time_scale, 1), "the ending leaves the speed normal")
+	await key(KEY_ENTER)
+	await tap_on(button("Sail again"))
+	ok(main.panels.size() == 1 and main.panels.back().modulate.a < 1, "a stray tap or key doesn't skip the results")
+	await wait(0.8)
+	ok(main.panels.size() == 1 and main.table.g == g, "and the results stay")
+	ok(store.best[level] == (12 if expect_win else g.tide), "best voyage kept")
 	check_fits(main.panels.back(), "results")
 	ok(store.load_run() == null, "a finished voyage can't be continued")
 	ok(store.voyages[level] >= 1 and (store.wins[level] == 1) == expect_win, "recorded")
@@ -361,6 +495,45 @@ func leave_and_return(g: Game) -> void:
 	await wait(1.2)
 	ok(main.table != null, "voyage opens again")
 	ok(JSON.stringify(main.table.g.to_dict()) == JSON.stringify(before), "exactly where it stopped")
+
+
+## Positions made to show each warning, on screen, then played to see it was true.
+func warnings() -> void:
+	where = "warnings"
+	# hand, jokers, health, what to play, expected warning
+	for w: Array in [
+			[[3, 34], 0, 20, [3], "strike"],          # 3 clubs, 2 diamonds: 2 can't cover 10
+			[[3 + 64, 10 + 96], 0, 20, [10 + 96], "strike"],
+			[[10], 0, 40, [10], "cards"],
+			[[7, 10 + 96], 0, 30, [7], "cards"],      # covering takes the last card
+			[[3, 34], 1, 20, [3], ""]]:
+		var g := Game.new()
+		g.start(77, 0)
+		g.tide = 4 if w[2] == 30 else (8 if w[2] == 40 else 0)
+		g._begin_fight()
+		g.health = w[2]
+		g.jokers = w[1]
+		g.shield = 5 if w[2] == 30 else 0
+		var all: Array[int] = Cards.full_crew()
+		g.hand.assign(w[0])
+		g.deck.assign(all.filter(func(c: int) -> bool: return not g.hand.has(c)))
+		g.discard.clear()
+		for t in g.tide:
+			g.discard.append(Cards.TAMED_BASE + g.order[t])
+		main._open_table(g, false)
+		await wait(0.8)
+		await settle()
+		check_table()
+		for c: int in w[3]:
+			await tap_on(main.table.views[c])
+		var pick: Array[int] = []
+		pick.assign(w[3])
+		ok(Advice.certain_loss(g, pick) == w[4], "expected '%s', got '%s'" % [w[4], Advice.certain_loss(g, pick)])
+		check_choice()
+		check_fits(main.table.get_node("Safe"), "warning")
+		ok(main.table.hint.get_line_count() <= 2 and main.table.hint.size.y < 100, "the warning fits: %s" % main.table.hint.text)
+	main._to_menu()
+	await wait(1.0)
 
 
 func sail_again() -> void:

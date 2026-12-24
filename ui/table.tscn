@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://ui/table.gd" id="1"]
 [ext_resource type="Script" path="res://ui/backdrop.gd" id="2"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://ui/piles.gd" id="5"]
 [ext_resource type="Script" path="res://ui/fx.gd" id="6"]
 [ext_resource type="Script" path="res://ui/icon.gd" id="7"]
+[ext_resource type="Script" path="res://ui/track.gd" id="8"]
 
 [node name="Table" type="Control"]
 layout_mode = 3
@@ -76,21 +77,33 @@ mouse_filter = 2
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 76)
 layout_mode = 2
+focus_mode = 3
 text = "Menu"
 
-[node name="Tide" type="Label" parent="Safe/Rows/Top"]
-unique_name_in_owner = true
+[node name="Voyage" type="VBoxContainer" parent="Safe/Rows/Top"]
 layout_mode = 2
 size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Tide" type="Label" parent="Safe/Rows/Top/Voyage"]
+unique_name_in_owner = true
+layout_mode = 2
 horizontal_alignment = 1
 text = "Tide 1 of 12, Shallows"
 
-[node name="Jokers" type="HBoxContainer" parent="Safe/Rows/Top"]
+[node name="Track" type="Control" parent="Safe/Rows/Top/Voyage"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 mouse_filter = 2
-alignment = 2
+script = ExtResource("8")
+
+[node name="Sort" type="Button" parent="Safe/Rows/Top"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 76)
+layout_mode = 2
+focus_mode = 3
+text = "Sort"
 
 [node name="Name" type="Label" parent="Safe/Rows"]
 unique_name_in_owner = true
@@ -137,7 +150,7 @@ mouse_filter = 2
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 108)
 layout_mode = 2
-mouse_filter = 2
+mouse_filter = 1
 script = ExtResource("5")
 
 [node name="Hint" type="Label" parent="Safe/Rows"]
@@ -164,13 +177,26 @@ theme_override_constants/separation = 12
 unique_name_in_owner = true
 custom_minimum_size = Vector2(230, 96)
 layout_mode = 2
-text = "Joker: 2"
+focus_mode = 3
+text = "Joker"
+alignment = 0
+
+[node name="Jokers" type="HBoxContainer" parent="Safe/Rows/Actions/Joker"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_right = -18.0
+mouse_filter = 2
+alignment = 2
 
 [node name="Act" type="Button" parent="Safe/Rows/Actions"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 96)
 layout_mode = 2
 size_flags_horizontal = 3
+focus_mode = 3
 theme_type_variation = &"MainButton"
 text = "Attack"
 

@@ -11,8 +11,14 @@ var effects := 0.8
 var vibration := true
 var fast := false
 var last_level := 0
+## Show the hand by number instead of by suit.
+var by_number := false
 var wins: Array = [0, 0, 0]
 var voyages: Array = [0, 0, 0]
+## Most beasts beaten in one voyage on each level, or -1 if not known.
+var best: Array = [-1, -1, -1]
+## The last voyage recorded beat an earlier one.
+var new_best := false
 
 
 func _ready() -> void:
@@ -26,17 +32,23 @@ func load_settings() -> void:
 	vibration = bool(d.get("vibration", vibration))
 	fast = bool(d.get("fast", fast))
 	last_level = clampi(int(_num(d, "last_level", last_level)), 0, 2)
-	for key in ["wins", "voyages"]:
+	by_number = bool(d.get("by_number", by_number))
+	for key in ["wins", "voyages", "best"]:
 		var got: Variant = d.get(key)
 		if got is Array and got.size() == 3:
 			for i in 3:
 				if got[i] is float:
-					(get(key) as Array)[i] = maxi(0, int(got[i]))
+					(get(key) as Array)[i] = maxi(-1 if key == "best" else 0, int(got[i]))
+	# Before 1.3.0 only wins were counted, and a win is all twelve.
+	for i in 3:
+		if wins[i] > 0:
+			best[i] = 12
 
 
 func save_settings() -> void:
 	_write("settings.json", {"music": music, "effects": effects, "vibration": vibration,
-		"fast": fast, "last_level": last_level, "wins": wins, "voyages": voyages})
+		"fast": fast, "last_level": last_level, "by_number": by_number,
+		"wins": wins, "voyages": voyages, "best": best})
 
 
 func save_run(g: Game) -> void:
@@ -61,6 +73,9 @@ func clear_run() -> void:
 
 
 func record(g: Game) -> void:
+	var beaten := 12 if g.phase == Game.Phase.WON else g.tide
+	new_best = best[g.difficulty] >= 0 and beaten > best[g.difficulty]
+	best[g.difficulty] = maxi(best[g.difficulty], beaten)
 	voyages[g.difficulty] += 1
 	if g.phase == Game.Phase.WON:
 		wins[g.difficulty] += 1

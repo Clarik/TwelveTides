@@ -26,7 +26,8 @@ func _initialize() -> void:
 		want = Layout.laid_out(want)
 	v = SubViewport.new()
 	v.size = want
-	v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# Only the pictures that are kept get drawn, which saves most of the time.
+	v.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	root.add_child(v)
 	await process_frame
 	var store := root.get_node("Store")
@@ -91,6 +92,8 @@ func wait(sec: float) -> void:
 
 
 func shot(name_: String) -> void:
+	v.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await process_frame
 	await RenderingServer.frame_post_draw
 	v.get_texture().get_image().save_png("res://shots/%s-%s.png" % [tag, name_])
 

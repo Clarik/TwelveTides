@@ -4,9 +4,11 @@ extends Control
 const Game := preload("res://engine/game.gd")
 const Beasts := preload("res://engine/beasts.gd")
 const Cards := preload("res://engine/cards.gd")
+const Advice := preload("res://engine/advice.gd")
 const Palette := preload("res://ui/palette.gd")
 const Look := preload("res://ui/theme.gd")
 const Icon := preload("res://ui/icon.gd")
+const CardRow := preload("res://ui/card_row.gd")
 const Layout := preload("res://ui/layout.gd")
 const TableScene := preload("res://ui/table.tscn")
 
@@ -95,15 +97,44 @@ func _notification(what: int) -> void:
 		get_tree().quit()
 
 
-## Esc on a keyboard does what the back button does on a phone, except quit.
+## On a computer: Esc does what the back button does on a phone, except quit.
+## Enter and Space press the gold button. The table knows the other keys.
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		get_viewport().set_input_as_handled()
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var used := true
+	if event.keycode == KEY_ESCAPE:
 		_step_back()
+	elif _changing():
+		pass
+	elif table and panels.is_empty():
+		used = table.key(event)
+	elif event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		_press_gold(panels.back() if not panels.is_empty() else menu)
+	else:
+		used = false
+	if used:
+		get_viewport().set_input_as_handled()
+
+
+func _press_gold(from: Control) -> void:
+	if from.has_meta("guarded"):
+		return
+	for b: Button in from.find_children("*", "Button", true, false):
+		if b.theme_type_variation == &"MainButton" and b.is_visible_in_tree() and not b.disabled:
+			b.pressed.emit()
+			return
+
+
+## The screen is dark between the menu and the table.
+func _changing() -> bool:
+	return veil.mouse_filter == Control.MOUSE_FILTER_STOP
 
 
 ## Closes the top panel, or pauses. False if there is nothing to go back from.
 func _step_back() -> bool:
+	if _changing():
+		return true
 	if not panels.is_empty():
 		if panels.back().get_meta("closable"):
 			close_panel()
@@ -145,6 +176,7 @@ func _open_table(g: Game, fresh: bool) -> void:
 	move_child(table, veil.get_index())
 	table.set_insets(insets())
 	table.pause_wanted.connect(_pause)
+	table.look_wanted.connect(_look)
 	table.finished.connect(_result)
 	_dark(false)
 	table.begin(g, fresh)
@@ -171,6 +203,7 @@ func _dark(on: bool) -> void:
 
 ## Opens a pop-up and returns the column to fill.
 func open_panel(title: String, closable := true) -> VBoxContainer:
+	Engine.time_scale = 1.0   # whatever was being hurried along
 	var shade := ColorRect.new()
 	shade.color = Color(Palette.NIGHT, 0.72)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -200,7 +233,21 @@ func open_panel(title: String, closable := true) -> VBoxContainer:
 		shade.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and e.pressed and panels.back() == shade:
 				close_panel())
+	else:
+		_guard(shade)
 	return col
+
+
+## For a moment a panel that appears by itself ignores taps and keys, which were
+## meant for whatever was there before.
+func _guard(shade: Control) -> void:
+	var glass := Control.new()
+	glass.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(glass)
+	shade.set_meta("guarded", true)
+	shade.create_tween().tween_callback(func() -> void:
+		shade.remove_meta("guarded")
+		glass.queue_free()).set_delay(0.6)
 
 
 func close_panel() -> void:
@@ -216,6 +263,7 @@ func _drop_panels() -> void:
 func _button(col: Container, text: String, what: Callable, main := false) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.focus_mode = Control.FOCUS_ACCESSIBILITY
 	b.custom_minimum_size.y = 92
 	if main:
 		b.theme_type_variation = &"MainButton"
@@ -236,15 +284,19 @@ func _text(col: Container, text: String, strong := false, fs := 28) -> Label:
 	return l
 
 
+func _center(l: Label) -> void:
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
 func _choose_level() -> void:
 	var col := open_panel("New voyage")
 	if Store.load_run():
-		_text(col, "This replaces the voyage you haven't finished.").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_center(_text(col, "This replaces the voyage you haven't finished."))
 	var about := ["2 jokers", "1 joker", "No jokers"]
 	for level in 3:
 		var n := level
 		_button(col, "%s: %s" % [Beasts.DIFFICULTY_NAMES[level], about[level]], func() -> void: _start(n), level == Store.last_level)
-	_text(col, "A joker swaps your whole hand for 8 new cards.", false, 26).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center(_text(col, "A joker swaps your whole hand for 8 new cards.", false, 26))
 
 
 func _pause() -> void:
@@ -255,7 +307,31 @@ func _pause() -> void:
 	_button(col, "How to play", _help)
 	_button(col, "Settings", _settings)
 	_button(col, "Main menu", _to_menu)
-	_text(col, "Your voyage is saved after every move.", false, 26).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center(_text(col, "Your voyage is saved after every move.", false, 26))
+
+
+## What is in a pile. Discards are face up. The deck's cards are those not in
+## sight anywhere else, so only their order is a secret.
+func _look(which: String) -> void:
+	if not panels.is_empty():
+		return
+	var g: Game = table.g
+	var deck := which == "deck"
+	var cards: Array[int] = Advice.left_in_deck(g) if deck else Advice.by_suit(g.discard)
+	var col := open_panel("The deck" if deck else "Discard pile")
+	if cards.is_empty():
+		_center(_text(col, "The deck is empty. Hearts put discards back under it." if deck else "Nothing has been discarded yet."))
+	else:
+		_center(_text(col, ("%d still to be drawn. This is not their order." if deck else "%d discarded. Hearts return some at random.") % cards.size(), false, 26))
+	for suit in 4:
+		var mine: Array[int] = cards.filter(func(c: int) -> bool: return Cards.suit_of(c) == suit)
+		if not mine.is_empty():
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 16)
+			row.add_child(Icon.new(suit, 46))
+			row.add_child(CardRow.new(mine))
+			col.add_child(row)
+	_button(col, "Done", close_panel, true)
 
 
 func _settings() -> void:
@@ -300,6 +376,7 @@ func _slider(col: Container, title: String, value: float, changed: Callable) -> 
 func _toggle(col: Container, title: String, value: bool, changed: Callable) -> void:
 	var b := Button.new()
 	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_ACCESSIBILITY
 	b.button_pressed = value
 	b.custom_minimum_size.y = 84
 	b.text = "%s: %s" % [title, "on" if value else "off"]
@@ -357,8 +434,8 @@ func _result(g: Game) -> void:
 		line = "All twelve beasts beaten on %s.\n%s light: %s." % [level, medal, ["no jokers used", "one joker used", "two jokers used"][g.jokers_used]]
 	else:
 		line = "%s ended your voyage at tide %d of 12, on %s." % [Beasts.NAMES[g.beast()], g.tide + 1, level]
-	_text(col, line, false, 30).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_text(col, "Turns taken: %d\nExact finishes: %d\nWins on %s: %d of %d" % [g.turns_total, g.clean_total, level, Store.wins[g.difficulty], Store.voyages[g.difficulty]]).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center(_text(col, line, false, 30))
+	_center(_text(col, "Turns taken: %d\nExact finishes: %d\nWins on %s: %d of %d" % [g.turns_total, g.clean_total, level, Store.wins[g.difficulty], Store.voyages[g.difficulty]]))
 	var lvl := g.difficulty
 	_button(col, "Sail again", func() -> void: _start(lvl), true)
 	_button(col, "Main menu", _to_menu)

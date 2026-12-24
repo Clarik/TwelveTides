@@ -4,16 +4,21 @@ extends Control
 
 signal pause_wanted
 signal finished(game: RefCounted)
+## The player wants to look through the "deck" or the "discard".
+signal look_wanted(which: String)
 
 const Game := preload("res://engine/game.gd")
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
+const Advice := preload("res://engine/advice.gd")
 const Palette := preload("res://ui/palette.gd")
 const CardView := preload("res://ui/card_view.gd")
 const Icon := preload("res://ui/icon.gd")
 const Layout := preload("res://ui/layout.gd")
 
 const EDGE := 40.0   # how far the scenery reaches past the screen, for shaking
+const HURRY := 4.0   # how fast things go after a tap during an animation
+const PAUSE := 0.4   # how long "Pick for me" ignores taps meant for something else
 
 var g: Game
 var chosen: Array[int] = []
@@ -22,6 +27,7 @@ var views := {}      # card -> CardView
 var card_size := Vector2(160, 148)
 var _shake := 0.0
 var _sure := 0.0     # seconds left to confirm the joker
+var _deaf := 0.0     # seconds until the main button listens again
 var _insets := Vector4.ZERO
 var _settle := 0     # frames until the containers have caught up with a new size
 var _stale := false  # the size changed during an animation
@@ -31,6 +37,7 @@ var _stale := false  # the size changed during an animation
 @onready var beast: Node2D = $World/Beast
 @onready var safe: MarginContainer = $Safe
 @onready var tide_label: Label = %Tide
+@onready var track: Control = %Track
 @onready var name_label: Label = %Name
 @onready var immune_row: HBoxContainer = %ImmuneRow
 @onready var immune_icon: Control = %ImmuneIcon
@@ -53,7 +60,16 @@ func _ready() -> void:
 		pause_wanted.emit())
 	act.pressed.connect(_on_act)
 	joker.pressed.connect(_on_joker)
+	%Sort.pressed.connect(_on_sort)
+	piles.looked.connect(_on_pile)
+	# A button that is switched off still notices a tap meant to hurry things along.
+	for b: Button in [act, joker]:
+		b.gui_input.connect(_gui_input)
 	resized.connect(_on_resized)
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
 
 
 func _process(delta: float) -> void:
@@ -65,6 +81,7 @@ func _process(delta: float) -> void:
 			_stale = busy
 			if not busy:
 				_relayout()
+	_deaf = maxf(0, _deaf - delta)
 	if _sure > 0:
 		_sure -= delta
 		if _sure <= 0:
@@ -105,11 +122,11 @@ func begin(game: Game, fresh: bool) -> void:
 		var ev := g.events.duplicate(true)
 		piles.deck = 40
 		piles.discard = 0
+		piles.top = -1
 		await _show(ev)
 	else:
 		_show_beast()
-		piles.deck = g.deck.size()
-		piles.discard = g.discard.size()
+		_count_piles()
 		piles.played = g.in_play.duplicate()
 		piles.queue_redraw()
 		for c in g.hand:
@@ -164,13 +181,9 @@ func _relayout() -> void:
 		beast.threaten(_d(0.2))
 
 
+## The hand in the order it is shown.
 func _sorted_hand() -> Array[int]:
-	var h := g.hand.duplicate()
-	h.sort_custom(func(a: int, b: int) -> bool:
-		var ka := Cards.suit_of(a) * 100 + Cards.number_of(a) + (50 if Cards.is_tamed(a) else 0)
-		var kb := Cards.suit_of(b) * 100 + Cards.number_of(b) + (50 if Cards.is_tamed(b) else 0)
-		return ka < kb)
-	return h
+	return Advice.by_number(g.hand) if Store.by_number else Advice.by_suit(g.hand)
 
 
 func _slot(i: int, n: int) -> Vector2:
@@ -233,6 +246,7 @@ func _show_beast() -> void:
 	meter.trail = g.health
 	meter.full_strike = Beasts.STRIKE[wave]
 	meter.strike = g.strike_now()
+	track.show_game(g)
 	Sound.music("abyss" if wave == 2 else "battle")
 	var tw := create_tween().set_parallel()
 	tw.tween_property(back, "depth", float(wave), 1.5)
@@ -249,61 +263,165 @@ func _refresh() -> void:
 			var with := chosen.duplicate()
 			with.append(c)
 			v.faded = g.play_problem(with) != ""
-	for k in joker_row.get_children():
-		k.queue_free()
-	for i in Beasts.JOKERS[g.difficulty]:
-		joker_row.add_child(Icon.new(4, 48, i < g.jokers))
-	joker.visible = Beasts.JOKERS[g.difficulty] > 0
-	joker.disabled = busy or not g.can_refresh()
-	joker.text = "New hand?" if _sure > 0 else "Joker: %d" % g.jokers
+	_show_jokers()
 	var warn := false
+	var solid := true   # the main button is gold, unless it's only an offer
+	meter.promise(-1, -1)
 	if g.phase == Game.Phase.PLAY:
 		act.text = "Attack"
 		act.disabled = busy or g.play_problem(chosen) != ""
 		if chosen.is_empty():
 			hint.text = "Choose a card to attack with" if not g.hand.is_empty() else "No cards left. Play a joker."
-		else:
+		elif g.play_problem(chosen) == "":
 			var p := g.preview(chosen)
-			var parts: Array[String] = ["%d damage" % p.damage]
-			if p.recall > 0:
-				parts.append("return %d" % p.recall)
-			if p.draw > 0:
-				parts.append("draw %d" % p.draw)
-			if p.weaken > 0 and not p.beaten:
-				parts.append("strike falls to %d" % p.strike)
-			hint.text = ", ".join(parts) + "."
-			if p.clean:
-				hint.text += "\nExactly enough: it joins your deck!"
-			elif p.beaten:
-				hint.text += "\nThat beats it."
-			elif p.strike == 0:
-				hint.text += "\nIt can't hurt you."
-			elif p.cover < p.strike:
-				warn = true
-				hint.text += "\nYou'll have %d%s to cover its %d." % [p.cover, " plus what you draw" if p.draw > 0 else "", p.strike]
-			elif p.weaken == 0:
-				hint.text += "\nThen it strikes for %d." % p.strike
+			meter.promise(p.health_after, p.strike)
+			var doom := Advice.certain_loss(g, chosen)
+			warn = _explain(p, doom)
+			if doom != "":
+				act.text = "Attack anyway"
+				solid = false
 	elif g.phase == Game.Phase.STRIKE:
 		var need := g.strike_now()
 		var have := g.total_of(chosen)
-		act.text = "Discard %d" % have if have > 0 else "Discard"
+		act.text = "Discard %d" % have if have >= need else "Discard %d of %d" % [have, need]
 		act.disabled = busy or have < need
 		if g.total_of(g.hand) < need:
 			warn = true
+			act.text = "Discard"
 			hint.text = "Your hand is worth %d and it strikes for %d.\nPlay a joker!" % [g.total_of(g.hand), need]
-		else:
+		elif chosen.is_empty():
+			act.text = "Pick for me"
+			act.disabled = busy
+			solid = false
 			hint.text = "It strikes for %d.\nDiscard cards worth at least %d." % [need, need]
-			if have > 0:
-				hint.text = "It strikes for %d.\nYou've covered %d." % [need, have]
+		elif have < need:
+			hint.text = "It strikes for %d.\nYou've covered %d, so %d to go." % [need, have, need - have]
+		elif have == need:
+			hint.text = "It strikes for %d.\nYou've covered it exactly." % need
+		else:
+			hint.text = "It strikes for %d.\nYou've covered it with %d to spare." % [need, have - need]
+	act.theme_type_variation = &"MainButton" if solid else &""
 	hint.add_theme_color_override("font_color", Palette.DANGER.lightened(0.25) if warn else Palette.PAPER)
+
+
+## Says what the chosen cards will do. True if it is a warning.
+func _explain(p: Dictionary, doom: String) -> bool:
+	var parts: Array[String] = ["%d damage" % p.damage]
+	if p.recall > 0:
+		parts.append("return %d" % p.recall)
+	if p.draw > 0:
+		parts.append("draw %d" % p.draw)
+	if p.weaken > 0 and not p.beaten:
+		parts.append("strike falls to %d" % p.strike)
+	hint.text = ", ".join(parts) + "."
+	if doom == "strike":
+		hint.text += "\nThis ends the voyage: you'd have %d to cover its %d." % [p.cover, p.strike]
+	elif doom == "cards":
+		hint.text += "\nThis ends the voyage: you'd have no cards left."
+	elif p.clean:
+		hint.text += "\nExactly enough: it joins your deck!"
+	elif p.beaten:
+		hint.text += "\nThat beats it."
+	elif p.strike == 0:
+		hint.text += "\nIt can't hurt you."
+	elif p.cover < p.strike:
+		if p.draw > 0:
+			hint.text += "\nYou'll have %d plus what you draw to cover its %d." % [p.cover, p.strike]
+		else:
+			hint.text += "\nYou'd have %d to cover its %d, so you'd need a joker." % [p.cover, p.strike]
+		return true
+	elif p.weaken == 0:
+		hint.text += "\nThen it strikes for %d." % p.strike
+	return doom != ""
+
+
+func _show_jokers() -> void:
+	var all := Beasts.JOKERS[g.difficulty]
+	joker.visible = all > 0
+	joker.disabled = busy or not g.can_refresh()
+	joker.text = "New hand?" if _sure > 0 else "Joker"
+	joker.accessibility_name = "%s, %d left" % [joker.text, g.jokers]
+	joker_row.visible = _sure <= 0
+	if joker_row.get_child_count() != all:
+		for k in joker_row.get_children():
+			joker_row.remove_child(k)
+			k.queue_free()
+		for i in all:
+			joker_row.add_child(Icon.new(4, 42))
+	for i in all:
+		joker_row.get_child(i).lit = i < g.jokers
+		joker_row.get_child(i).queue_redraw()
+
+
+func _count_piles() -> void:
+	piles.deck = g.deck.size()
+	piles.discard = g.discard.size()
+	piles.top = g.discard.back() if not g.discard.is_empty() else -1
 
 
 # --- Taps ------------------------------------------------------------------
 
+## A tap anywhere while things are moving speeds them up.
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		hurry()
+
+
+func hurry() -> void:
+	if busy:
+		Engine.time_scale = HURRY
+
+
+## Keys on a computer. False if this one means nothing here.
+func key(event: InputEventKey) -> bool:
+	for code: int in [event.keycode, event.physical_keycode]:
+		for first: int in [KEY_1, KEY_KP_1]:
+			if code >= first and code < first + Beasts.HAND_LIMIT:
+				var h := _sorted_hand()
+				if code - first < h.size():
+					_on_card(h[code - first])
+				return true
+	match event.keycode:
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if busy:
+				hurry()
+			elif not act.disabled:
+				_on_act()
+		KEY_J:
+			_on_joker()
+		KEY_S:
+			_on_sort()
+		_:
+			return false
+	return true
+
+
+func _on_pile(which: String) -> void:
+	if busy:
+		hurry()
+	else:
+		Sound.play("tap")
+		look_wanted.emit(which)
+
+
+func _on_sort() -> void:
+	if busy:
+		hurry()
+		return
+	Sound.play("deal")
+	Store.by_number = not Store.by_number
+	Store.save_settings()
+	_arrange(0.25)
+
+
 func _on_card(c: int) -> void:
-	if busy or not g.hand.has(c):
+	if busy:
+		hurry()
+		return
+	if not g.hand.has(c):
 		return
 	_sure = 0
+	_deaf = 0
 	Sound.play("tap", 1.0 + Cards.number_of(c) * 0.02)
 	if chosen.has(c):
 		chosen.erase(c)
@@ -321,9 +439,16 @@ func _on_card(c: int) -> void:
 
 
 func _on_act() -> void:
-	if busy:
+	if busy or _deaf > 0:
 		return
 	_sure = 0
+	if g.phase == Game.Phase.STRIKE and chosen.is_empty():
+		chosen = Advice.cheapest_cover(g)
+		_deaf = PAUSE   # so a double tap doesn't also discard them
+		Sound.play("deal")
+		_arrange(0.12)
+		_refresh()
+		return
 	var cards := chosen.duplicate()
 	var done := g.play(cards) if g.phase == Game.Phase.PLAY else g.take_strike(cards)
 	if done:
@@ -353,8 +478,8 @@ func _committed() -> void:
 	var label := act.text
 	_refresh()
 	act.text = label
+	act.theme_type_variation = &"MainButton"
 	act.disabled = true
-	joker.disabled = true
 	hint.text = ""
 	await _show(g.events.duplicate(true))
 
@@ -382,11 +507,12 @@ func _show(list: Array) -> void:
 
 
 func _after() -> void:
+	Engine.time_scale = 1.0
+	_deaf = PAUSE
 	if _stale:
 		_stale = false
 		_relayout()
-	piles.deck = g.deck.size()
-	piles.discard = g.discard.size()
+	_count_piles()
 	if g.is_over():
 		finished.emit(g)
 		return
@@ -439,18 +565,19 @@ func _ev_recall(e: Dictionary) -> void:
 	for i in mini(e.n, 10):
 		_ghost(from, to, i * 0.05)
 	piles.discard = maxi(0, piles.discard - e.n)
+	piles.top = e.top
 	await _wait(0.55)
 	piles.deck += e.n
 	await _wait(0.12)
 
 
-## A small face-down card flying between piles.
-func _ghost(from: Vector2, to: Vector2, delay: float) -> void:
+## A small card flying between piles, face down unless `card` says which it is.
+func _ghost(from: Vector2, to: Vector2, delay: float, card := -1) -> void:
 	var v := CardView.new()
-	v.face_up = false
+	v.face_up = card >= 0
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cards_layer.add_child(v)
-	v.setup(0, piles.MINI)
+	v.setup(maxi(0, card), piles.MINI)
 	v.position = from - piles.MINI / 2
 	v.visible = false
 	var tw := create_tween()
@@ -597,7 +724,7 @@ func _ev_struck(e: Dictionary) -> void:
 			v.rotation = spin * k
 			v.scale = Vector2.ONE * lerpf(1, piles.MINI.x / card_size.x, k), 0.0, 1.0, _d(0.5)).set_ease(Tween.EASE_IN)
 		tw.tween_callback(func() -> void:
-			piles.discard += 1
+			piles.add_discard(v.card)
 			v.queue_free())
 	_arrange(0.4)
 	# Until the last card has landed on the pile
@@ -634,7 +761,7 @@ func _ev_refresh(e: Dictionary) -> void:
 		tw.tween_property(v, "position", pile - card_size / 2, _d(0.3)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.parallel().tween_property(v, "scale", Vector2.ONE * 0.38, _d(0.3))
 		tw.tween_callback(func() -> void:
-			piles.discard += 1
+			piles.add_discard(v.card)
 			v.queue_free())
 	await _wait(0.75)
 
@@ -651,13 +778,15 @@ func _ev_beaten(e: Dictionary) -> void:
 		Sound.play("sink")
 		fx.drops(beast.home + Vector2(0, 100 * beast.size_scale), Palette.FOAM, 40, 760)
 		await beast.sink(_d(0.9)).finished
-		piles.discard += 1
-	for i in piles.played.size():
-		_ghost(_at(piles, piles.chip_at(i, piles.played.size())), _at(piles, piles.discard_at()), i * 0.03)
-	piles.discard += piles.played.size()
+		piles.add_discard(Cards.TAMED_BASE + e.beast)
+	var gone: Array[int] = piles.played.duplicate()
 	piles.played.clear()
 	piles.queue_redraw()
-	await _wait(0.3)
+	for i in gone.size():
+		_ghost(_at(piles, piles.chip_at(i, gone.size())), _at(piles, piles.discard_at()), i * 0.03, gone[i])
+	await _wait(0.46 + 0.03 * gone.size())
+	for c in gone:
+		piles.add_discard(c)
 
 
 func _ev_arrive() -> void:
@@ -673,6 +802,7 @@ func _ev_arrive() -> void:
 
 
 func _ev_won() -> void:
+	track.show_game(g)
 	Sound.music("")
 	Sound.play("win")
 	var tw := create_tween().set_parallel()
@@ -682,6 +812,7 @@ func _ev_won() -> void:
 
 
 func _ev_lost() -> void:
+	track.show_game(g)
 	Sound.music("")
 	if not g.hand.is_empty():
 		hint.text = "Your hand is worth %d. It strikes for %d." % [g.total_of(g.hand), g.strike_now()]

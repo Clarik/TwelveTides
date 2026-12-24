@@ -71,6 +71,7 @@ theme_override_constants/separation = 16
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 100)
 layout_mode = 2
+focus_mode = 3
 theme_type_variation = &"MainButton"
 text = "Continue"
 
@@ -78,18 +79,21 @@ text = "Continue"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 100)
 layout_mode = 2
+focus_mode = 3
 text = "New voyage"
 
 [node name="Help" type="Button" parent="Menu/Safe/Rows/Buttons"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 100)
 layout_mode = 2
+focus_mode = 3
 text = "How to play"
 
 [node name="Settings" type="Button" parent="Menu/Safe/Rows/Buttons"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 100)
 layout_mode = 2
+focus_mode = 3
 text = "Settings"
 
 [node name="Veil" type="ColorRect" parent="."]
