@@ -77,14 +77,14 @@ Object.defineProperty(window, 'devicePixelRatio', {
 	configurable: true,
 	get: () => {
 		const real = plainRatio.get.call(window);
-		const most = Math.sqrt(6e6 / Math.max(1, innerWidth * innerHeight));
+		const most = Math.sqrt(4e6 / Math.max(1, innerWidth * innerHeight));
 		return smooth ? Math.max(real, Math.min(2, most)) : real;
 	},
 });
 function watchSpeed() {
-	let frames = 0;
-	let spent = 0;
-	let last = 0;
+	// Judged two seconds at a time during the first minutes. One busy moment on
+	// the computer changes nothing; three slow stretches in a row do.
+	let frames = 0, spent = 0, last = 0, slow = 0, looks = 0;
 	requestAnimationFrame(function look(now) {
 		const gap = now - last;
 		last = now;
@@ -92,10 +92,16 @@ function watchSpeed() {
 			frames += 1;
 			spent += gap;
 		}
-		if (spent < 3000) {
-			requestAnimationFrame(look);
-		} else if (frames / spent < 0.04) {  // under 40 a second
+		if (spent >= 2000) {
+			slow = frames / spent < 0.04 ? slow + 1 : 0;  // under 40 a second
+			frames = spent = 0;
+			looks += 1;
+		}
+		if (slow >= 3) {
 			smooth = false;
+			window.dispatchEvent(new Event('resize'));
+		} else if (looks < 90) {
+			requestAnimationFrame(look);
 		}
 	});
 }

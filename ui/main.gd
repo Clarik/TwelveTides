@@ -17,6 +17,9 @@ var on_phone := OS.has_feature("mobile")
 var table: Control
 var panels: Array[Control] = []
 var _time := 0.0
+var _frames := 0      # drawn since _since, to see whether this phone keeps up
+var _since := 0
+var _slow := 0
 
 @onready var menu: Control = $Menu
 @onready var back: Control = $Back
@@ -67,7 +70,30 @@ func _appear(c: Control, delay: float, sec: float) -> void:
 	tw.tween_property(c, "offset_transform_position", Vector2.ZERO, sec * 1.2).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
+## A phone that can't keep up draws fewer pixels: smooth matters more than sharp.
+## Called with the speed over each second; three slow ones in a row decide it.
+func _judge_speed(fps: float, screen_rate: float) -> void:
+	var enough := minf(45, screen_rate * 0.75) if screen_rate > 0 else 45.0
+	_slow = _slow + 1 if fps < enough else 0
+	if _slow == 3 and get_window().content_scale_mode != Window.CONTENT_SCALE_MODE_VIEWPORT:
+		get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+		_fit()
+
+
+func _count_frame() -> void:
+	var now := Time.get_ticks_msec()
+	_frames += 1
+	if now - _since >= 1000:
+		# A gap means the game was in the background, not slow
+		if now - _since < 1500:
+			_judge_speed(_frames * 1000.0 / (now - _since), DisplayServer.screen_get_refresh_rate())
+		_since = now
+		_frames = 0
+
+
 func _process(delta: float) -> void:
+	if OS.has_feature("mobile"):
+		_count_frame()
 	if veil.visible:
 		_time += delta
 		var m := veil.material as ShaderMaterial
@@ -219,6 +245,9 @@ func _open_table(g: Game, fresh: bool) -> void:
 	table.pause_wanted.connect(_pause)
 	table.look_wanted.connect(_look)
 	table.finished.connect(_result)
+	# Building the table takes a moment; the water drains once that is done.
+	for i in 3:
+		await get_tree().process_frame
 	_dark(false)
 	table.begin(g, fresh)
 

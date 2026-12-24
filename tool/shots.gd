@@ -204,6 +204,13 @@ func finish(win: bool) -> void:
 		await wait(2.0)
 		await shot("dawn")
 	while main.panels.is_empty():
+		if not win and g.is_over() and main.table.back.light < 0.5 and main.table.back.light > 0.42:
+			await shot("dark")
 		await process_frame
 	await wait(0.5)
 	await shot("won" if win else "lost")
+	if not win:
+		main._drop_panels()
+		main._choose_level()
+		await wait(0.5)
+		await shot("records")

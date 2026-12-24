@@ -316,7 +316,7 @@ static func _bell(ci: CanvasItem, t: float, body: Color, dark: Color, pale: Colo
 	for v: Array in [[74, 146], [116, 204], [-116, 204], [-74, 146]]:
 		p.append(turn * Vector2(v[0], v[1]))
 	for k in 5:
-		ci.draw_arc(Vector2(0, -132 - k * 17), 9, 0, TAU, 14, pale, 5, true)
+		ci.draw_arc(Vector2(0, -132 - k * 17), 9, 0, TAU, 20, Color(pale, 1 - k * 0.21), 5, true)   # lost in the dark
 	ci.draw_colored_polygon(p, body)
 	ci.draw_line(turn * Vector2(-112, 196), turn * Vector2(112, 196), mark, 13, true)
 	ci.draw_line(turn * Vector2(-67, 92), turn * Vector2(67, 92), dark, 8, true)

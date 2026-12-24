@@ -62,12 +62,22 @@ func _initialize() -> void:
 	main.on_phone = want.y > want.x
 	await wait(1.5)
 	ok(absf(main.size.x / main.size.y - float(want.x) / want.y) < 0.02, "screen shape %s for %s" % [main.size, want])
+	old_records()
 	await menu_and_panels()
 	await whole_voyage(find_seed(0, true), 0, true)
 	await whole_voyage(find_seed(1, false), 1, false)
 	await whole_voyage(find_seed(2, false), 2, false)
 	await sail_again()
 	await warnings()
+	where = "slow phone"
+	var was := root.content_scale_mode
+	for fps in [60.0, 30.0, 30.0, 60.0, 30.0, 30.0]:
+		main._judge_speed(fps, 60)
+	ok(root.content_scale_mode == was, "a short dip changes nothing")
+	main._judge_speed(30, 60)
+	ok(root.content_scale_mode == Window.CONTENT_SCALE_MODE_VIEWPORT, "three slow seconds draw fewer pixels")
+	await wait(0.2)
+	root.content_scale_mode = was
 	where = "coverage"
 	for what in ["picked", "warned strike", "warned cards", "needs joker", "keys", "hurried", "deck", "discard", "sorted", "exact"]:
 		ok(seen.has(what), "never saw: %s" % what)
@@ -222,6 +232,31 @@ func menu_and_panels() -> void:
 		button(text)
 	main.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	ok(main.panels.is_empty(), "the back button closes a panel")
+
+
+## Settings written by 1.2.0 keep their wins, and nothing is made up.
+func old_records() -> void:
+	where = "old records"
+	var old: Node = load("res://data/store.gd").new()
+	old.folder = store.folder + "old/"
+	DirAccess.make_dir_recursive_absolute(old.folder)
+	var f := FileAccess.open(old.folder + "settings.json", FileAccess.WRITE)
+	f.store_string('{"music":0.4,"effects":0.5,"vibration":true,"fast":true,"last_level":1,"wins":[1,0,0],"voyages":[3,2,0]}')
+	f.close()
+	old.load_settings()
+	ok(old.wins == [1, 0, 0] and old.voyages == [3, 2, 0] and old.fast and old.last_level == 1, "everything old is read")
+	ok(old.best == [12, -1, -1], "a win counts as twelve, a loss as unknown: %s" % [old.best])
+	ok(not old.by_number, "sorted by suit until asked")
+	var g := Game.new()
+	g.start(5, 1)
+	g.phase = Game.Phase.LOST
+	for pair: Array in [[4, false, 4], [2, false, 4], [6, true, 6]]:
+		g.tide = pair[0]
+		old.record(g)
+		ok(old.new_best == pair[1] and old.best[1] == pair[2], "tide %d: best %d, new %s" % [pair[0], old.best[1], old.new_best])
+	old.load_settings()
+	ok(old.best == [12, 6, -1] and old.voyages == [3, 5, 0], "saved")
+	old.free()
 
 
 func settle() -> void:
