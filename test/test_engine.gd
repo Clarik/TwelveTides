@@ -33,6 +33,9 @@ func _init() -> void:
 			if String(m.name).begins_with("test_"):
 				current = m.name
 				call(m.name)
+	if part == "all" or part == "shuffle":
+		current = "shuffle"
+		_fair_shuffle()
 	for k in 4:
 		if part == "all" or part == "random%d" % k:
 			current = "random%d" % k
@@ -521,6 +524,36 @@ func test_bad_saves_are_refused() -> void:
 			d[change[0]] = change[1]
 		ok(not g.from_dict(d), "bad %s" % change[0])
 	eq(g.to_dict(), good, "and the game is untouched")
+
+
+## The longest suit in the first eight cards, and in the eight after a joker, must
+## come up as often as in a fair shuffle of 40 cards.
+func _fair_shuffle() -> void:
+	var fair := {2: 0.053321, 3: 0.592630, 4: 0.295894, 5: 0.053215}   # exact; 6 or more is 0.0049
+	var n := 8000
+	var got := [PackedInt32Array(), PackedInt32Array()]
+	for list: PackedInt32Array in got:
+		list.resize(9)
+	var dealt := PackedInt32Array()
+	dealt.resize(4)
+	for s in n:
+		var g := Game.new()
+		g.start(s * 7919 + (1766600000 << 20), 0)   # as the menu makes them: a time and a number
+		for hand in 2:
+			var suits := [0, 0, 0, 0]
+			for card in g.hand:
+				suits[Cards.suit_of(card)] += 1
+				dealt[Cards.suit_of(card)] += 1
+			got[hand][suits.max()] += 1
+			if hand == 0:
+				g.refresh()
+	for hand in 2:
+		for most: int in fair:
+			var want: float = n * fair[most]
+			ok(absf(got[hand][most] - want) < 5 * sqrt(want), "hand %d: %d of one suit %d times, fair is %d" % [hand + 1, most, got[hand][most], want])
+		ok(got[hand][6] + got[hand][7] + got[hand][8] < n * 0.0075, "hand %d: six or more of a suit is rare" % (hand + 1))
+	for suit in 4:
+		ok(absf(dealt[suit] - n * 4) < n * 0.03, "%s come as often as the others (%d)" % [Cards.SUIT_NAMES[suit], dealt[suit]])
 
 
 func test_same_seed_same_game() -> void:

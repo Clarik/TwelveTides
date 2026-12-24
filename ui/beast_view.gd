@@ -136,8 +136,8 @@ func hit(power: float) -> void:
 func threaten(sec: float) -> void:
 	var tw := _move().set_parallel().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "anger", 1.0, sec).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(self, "scale", Vector2.ONE * size_scale * 1.12, sec)
-	tw.tween_property(self, "position", home + Vector2(0, -20), sec)
+	tw.tween_property(self, "scale", Vector2.ONE * size_scale * 1.10, sec)
+	tw.tween_property(self, "position", home + Vector2(0, -8 * size_scale), sec)
 	tw.tween_property(self, "rotation", 0.0, sec)
 
 

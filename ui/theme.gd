@@ -16,6 +16,11 @@ static func make() -> Theme:
 	_button(t, "Button", Color(Palette.NIGHT, 0.72), Palette.MUTED, Palette.PAPER)
 	t.set_type_variation("MainButton", "Button")
 	_button(t, "MainButton", Palette.GOLD, Palette.GOLD, Palette.INK)
+	# The same two while defending.
+	t.set_type_variation("DefendButton", "Button")
+	_button(t, "DefendButton", Palette.BLOCK, Palette.BLOCK, Palette.PAPER)
+	t.set_type_variation("DefendOffer", "Button")
+	_button(t, "DefendOffer", Color(Palette.NIGHT, 0.72), Palette.BLOCK.lightened(0.2), Palette.PAPER)
 	t.set_stylebox("panel", "PanelContainer", _roomy(Palette.box(Palette.DEEP, 22, 2, Color(Palette.MUTED, 0.5))))
 	t.set_type_variation("TitleLabel", "Label")
 	t.set_font("font", "TitleLabel", TITLE)

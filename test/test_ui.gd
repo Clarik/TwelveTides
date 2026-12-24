@@ -80,7 +80,7 @@ func _initialize() -> void:
 	await wait(0.2)
 	root.content_scale_mode = was
 	where = "coverage"
-	for what in ["picked", "warned strike", "warned cards", "needs joker", "keys", "hurried", "deck", "discard", "sorted", "exact"]:
+	for what in ["picked", "warned strike", "warned cards", "needs joker", "keys", "hurried", "deck", "discard", "sorted", "exact", "attacking", "defending"]:
 		ok(seen.has(what), "never saw: %s" % what)
 	root.get_node("Sound").process_mode = Node.PROCESS_MODE_DISABLED
 	for p in root.get_node("Sound").get_children():
@@ -277,6 +277,7 @@ func check_table() -> void:
 	var t: Control = main.table
 	var g: Game = t.g
 	ok(t.views.size() == g.hand.size(), "%d cards shown, %d in hand" % [t.views.size(), g.hand.size()])
+	check_phase()
 	var rects: Array[Rect2] = []
 	var top: float = t.hint.get_global_rect().end.y
 	var bottom: float = t.act.get_global_rect().position.y
@@ -313,6 +314,30 @@ func check_table() -> void:
 	check_fits(t.get_node("Safe"), "table")
 
 
+## Attacking and defending must never look alike.
+func check_phase() -> void:
+	var t: Control = main.table
+	var g: Game = t.g
+	var defend := g.phase == Game.Phase.STRIKE
+	var word := "defend" if defend else "attack"
+	ok(t.flag.defending == defend and is_equal_approx(t.flag.heat, float(defend)), "the flag says %s" % word)
+	ok(is_equal_approx(t.shelf.heat, float(defend)) and is_equal_approx(t.meter.alarm, float(defend)), "the tray and the strike show %s" % word)
+	ok(String(t.act.theme_type_variation).begins_with("Defend") == defend and t.act.get_child(0).defend == defend, "the button shows %s: %s" % [word, t.act.theme_type_variation])
+	for v: Control in t.views.values():
+		ok(v.guarding == defend, "every card shows %s" % word)
+	var tray: Rect2 = t.shelf.tray
+	for c: Control in [t.flag, t.hint, t.act, t.joker]:
+		ok(tray.has_point(t._at(c, c.size / 2)), "%s is on the tray" % c.name)
+	ok(t.act.get_child(0).size.is_equal_approx(t.act.size), "the button's sign is inside it")
+	if defend:
+		ok(t.flag.note == "%d of %d covered" % [g.total_of(t.chosen), g.strike_now()], "counts what is covered: %s" % t.flag.note)
+		seen["defending"] = true
+	else:
+		var known: bool = not t.chosen.is_empty() and g.play_problem(t.chosen) == ""
+		ok(t.flag.note == ("%d damage" % g.preview(t.chosen).damage if known else ""), "counts the damage: %s" % t.flag.note)
+		seen["attacking"] = true
+
+
 ## What the screen says about the chosen cards must be what the engine will do.
 func check_choice() -> void:
 	var t: Control = main.table
@@ -335,6 +360,7 @@ func check_choice() -> void:
 		var have := g.total_of(t.chosen)
 		ok(t.act.disabled == (have < g.strike_now()), "discard button only when covered")
 		ok(t.act.text.begins_with("Discard %d" % have), "discard button: %s" % t.act.text)
+	check_phase()
 
 
 ## "Pick for me" chooses a legal cover, never discards by itself.

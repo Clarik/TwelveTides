@@ -25,6 +25,11 @@ var bump := 0.0:
 ## What the chosen cards would leave, or -1 when nothing is chosen.
 var next_health := -1
 var next_strike := -1
+## 1 while the strike is on its way: its box is then solid red.
+var alarm := 0.0:
+	set(v):
+		alarm = v
+		queue_redraw()
 var _aim := 0.0    # the gold line, gliding to next_health
 var _font: Font = preload("res://assets/fonts/IBMPlexSans-Medium.ttf")
 
@@ -65,11 +70,11 @@ func _draw() -> void:
 	var shown := next_strike if next_strike >= 0 else strike
 	var left := float(shown) / full_strike
 	var c: Color = Palette.DANGER if left > 0.67 else (Palette.GOLD if left > 0.34 else Palette.ACCENT[2])
-	draw_style_box(Palette.box(Color(Palette.NIGHT, 0.85).lerp(c, bump * 0.6), 14, 2, c), box)
+	draw_style_box(Palette.box(Color(Palette.NIGHT, 0.85).lerp(c, bump * 0.6).lerp(Palette.BLOCK, alarm), 14, 2, c.lerp(Palette.BLOCK.lightened(0.25), alarm)), box)
 	if next_strike >= 0 and next_strike != strike:
 		_text("%d → %d" % [strike, next_strike], box.get_center(), 32, c.lightened(0.15))
 	else:
-		_text("Strike %d" % strike, box.get_center(), int(32 + bump * 8), c.lightened(0.15))
+		_text("Strike %d" % strike, box.get_center(), int(32 + bump * 8), c.lightened(0.15).lerp(Palette.PAPER, alarm))
 
 
 func _fill(inner: Rect2, amount: float, color: Color) -> void:

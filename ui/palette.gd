@@ -10,6 +10,9 @@ const PAPER_SHADE := Color("dccdb0")
 const INK := Color("1b2430")
 const GOLD := Color("f2c14e")
 const DANGER := Color("ec6547")
+## Defending is red all over; attacking is gold.
+const BLOCK := Color("c8372f")
+const BLOCK_DEEP := Color("3d1318")
 const MUTED := Color("8fa9b5")
 
 ## Clubs, diamonds, spades, hearts: black and red, as on any deck.

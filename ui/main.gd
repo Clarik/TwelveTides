@@ -502,7 +502,7 @@ func _help() -> void:
 	col.add_theme_constant_override("separation", 16)
 	scroll.add_child(col)
 	_text(col, "You play with a normal deck of cards. The face cards are twelve beasts that rise from the sea, one at a time: first the jacks, then the queens, then the kings. Beat them all. Your hand is both your weapon and your shield.")
-	_text(col, "Your turn", true, 34)
+	_text(col, "Attack: the gold screen", true, 34)
 	_text(col, "Attack with a card. Its number is the damage, and its suit adds a power worth the same number. An ace counts as 1.")
 	var powers := ["Clubs: the damage counts twice.", "Diamonds: draw that many cards, up to 8 in hand.",
 		"Spades: this beast's strike drops by that much until it is beaten.", "Hearts: that many random discards go back under the deck."]
@@ -512,8 +512,8 @@ func _help() -> void:
 		row.add_child(Icon.new(suit, 60))
 		_text(row, powers[suit])
 		col.add_child(row)
-	_text(col, "Its turn", true, 34)
-	_text(col, "If the beast is still up, it strikes. Discard cards that add up to its strike or more. If you can't, the light goes out and the game ends.")
+	_text(col, "Defend: the red screen", true, 34)
+	_text(col, "If the beast is still up, it strikes. Discard cards that add up to its strike or more. Only the numbers count here: suits have no power. If you can't, the light goes out and the game ends.")
 	_text(col, "Playing cards together", true, 34)
 	_example(col, [Cards.crew(0, 3), Cards.crew(1, 3), Cards.crew(3, 3)], "Cards with the same number, if they add up to 10 or less.")
 	_example(col, [Cards.crew(2, 1), Cards.crew(3, 7)], "Or an ace with any one other card.")

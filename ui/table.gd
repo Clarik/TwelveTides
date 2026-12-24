@@ -16,6 +16,7 @@ const CardView := preload("res://ui/card_view.gd")
 const Icon := preload("res://ui/icon.gd")
 const Layout := preload("res://ui/layout.gd")
 const Look := preload("res://ui/theme.gd")
+const Mark := preload("res://ui/phase_mark.gd")
 
 const EDGE := 40.0   # how far the scenery reaches past the screen, for shaking
 const HURRY := 4.0   # how fast things go after a tap during an animation
@@ -35,6 +36,7 @@ var _sure := 0.0     # seconds left to confirm the joker
 var _deaf := 0.0     # seconds until the main button listens again
 var _insets := Vector4.ZERO
 var _settle := 0     # frames until the containers have caught up with a new size
+var _phase := -1     # the phase the player has been told about
 var _stale := false  # the size changed during an animation
 
 @onready var world: Control = $World
@@ -52,6 +54,9 @@ var _stale := false  # the size changed during an animation
 @onready var meter: Control = %Meter
 @onready var space: Control = %Space
 @onready var piles: Control = %Piles
+@onready var shelf: Control = $Shelf
+@onready var flag: Control = %Phase
+@onready var banner: Control = $Banner
 @onready var hint: Label = %Hint
 @onready var hand_area: Control = %Hand
 @onready var joker: Button = %Joker
@@ -73,6 +78,7 @@ func _ready() -> void:
 		b.gui_input.connect(_gui_input)
 	for b: Button in [act, joker, %Pause, %Sort]:
 		Look.lively(b)
+	act.add_child(Mark.new())
 	for l: Control in [name_label, immune_row]:
 		l.offset_transform_enabled = true
 	resized.connect(_on_resized)
@@ -133,7 +139,11 @@ func _margins() -> void:
 	safe.add_theme_constant_override("margin_top", int(16 + _insets.y))
 	safe.add_theme_constant_override("margin_right", int(side + _insets.z))
 	safe.add_theme_constant_override("margin_bottom", int(18 + _insets.w))
-	hand_area.custom_minimum_size.y = 232 if _wide() else 312
+	hand_area.custom_minimum_size.y = 224 if _wide() else 312
+	flag.custom_minimum_size.y = 52 if _wide() else 58
+	# On one line where there is width to spare but no height
+	%Who.vertical = not _wide()
+	%Who.add_theme_constant_override("separation", 36 if _wide() else 8)
 
 
 func _on_resized() -> void:
@@ -145,6 +155,7 @@ func _on_resized() -> void:
 func begin(game: Game, fresh: bool) -> void:
 	g = game
 	busy = true
+	_paint_phase(g.phase == Game.Phase.STRIKE, 0)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_relayout()
@@ -194,7 +205,7 @@ func _relayout() -> void:
 	if g == null:
 		return
 	var r := Rect2(_at(space, Vector2.ZERO), space.size)
-	var s := clampf(minf(r.size.y / 300.0, r.size.x / 400.0), 0.6, 1.75)
+	var s := clampf(minf(r.size.y / 335.0, r.size.x / 400.0), 0.55, 1.75)
 	var line := r.end.y - 30
 	for b: Control in [back, front]:
 		b.horizon = (line + EDGE) / (size.y + EDGE * 2)
@@ -210,6 +221,8 @@ func _relayout() -> void:
 		views[c].setup(c, card_size)
 	_arrange(true)
 	piles.queue_redraw()
+	var top := _at(flag, Vector2(-7, -5))
+	shelf.tray = Rect2(top, Vector2(flag.size.x + 14, size.y + 60 - top.y))
 	if g.phase == Game.Phase.STRIKE and not busy:
 		beast.threaten(_d(0.2))
 
@@ -248,12 +261,39 @@ func _add_view(c: int, at: Vector2) -> Control:
 	cards_layer.add_child(v)
 	v.setup(c, card_size)
 	v.position = at - card_size / 2
+	v.guarding = flag.defending
 	v.tapped.connect(_on_card)
 	views[c] = v
 	return v
 
 
 # --- Showing the state -----------------------------------------------------
+
+## Attacking is gold, defending is red: the flag, the tray, the cards, the strike.
+func _paint_phase(defend: bool, sec: float) -> void:
+	flag.turn(defend, sec)
+	for v: Control in views.values():
+		v.guarding = defend
+	var to := 1.0 if defend else 0.0
+	if sec <= 0:
+		shelf.heat = to
+		meter.alarm = to
+		return
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(shelf, "heat", to, sec)
+	tw.tween_property(meter, "alarm", to, sec)
+
+
+## Tells the player when it is time for something else.
+func _tell_phase() -> void:
+	if _phase == g.phase:
+		return
+	_phase = g.phase
+	var defend := g.phase == Game.Phase.STRIKE
+	if flag.defending != defend:
+		_paint_phase(defend, _d(0.3))
+	banner.announce(defend, "It strikes for %d" % g.strike_now() if defend else "Your turn", _at(space, space.size / 2).y, _d(1.25))
+
 
 func _show_beast() -> void:
 	var id := g.beast()
@@ -290,6 +330,9 @@ func _refresh() -> void:
 	_show_jokers()
 	var warn := false
 	var solid := true   # the main button is gold, unless it's only an offer
+	var defend := g.phase == Game.Phase.STRIKE
+	flag.note = ""
+	flag.cover = 0
 	meter.promise(-1, -1)
 	if g.phase == Game.Phase.PLAY:
 		act.text = "Attack"
@@ -298,6 +341,7 @@ func _refresh() -> void:
 			hint.text = "Choose a card to attack with" if not g.hand.is_empty() else "No cards left. Play a joker."
 		elif g.play_problem(chosen) == "":
 			var p := g.preview(chosen)
+			flag.note = "%d damage" % p.damage
 			meter.promise(p.health_after, p.strike)
 			var doom := Advice.certain_loss(g, chosen)
 			warn = _explain(p, doom)
@@ -307,6 +351,8 @@ func _refresh() -> void:
 	elif g.phase == Game.Phase.STRIKE:
 		var need := g.strike_now()
 		var have := g.total_of(chosen)
+		flag.note = "%d of %d covered" % [have, need]
+		flag.cover = float(have) / need
 		act.text = "Discard %d" % have if have >= need else "Discard %d of %d" % [have, need]
 		act.disabled = busy or have < need
 		if g.total_of(g.hand) < need:
@@ -317,18 +363,26 @@ func _refresh() -> void:
 			act.text = "Pick for me"
 			act.disabled = busy
 			solid = false
-			hint.text = "It strikes for %d.\nDiscard cards worth at least %d." % [need, need]
+			hint.text = "Discard cards worth %d or more to block it.\nOnly their numbers count now, not their suits." % need
 		elif have < need:
-			hint.text = "It strikes for %d.\nYou've covered %d, so %d to go." % [need, have, need - have]
+			hint.text = "These cards will be discarded.\nYou need %d more." % (need - have)
 		elif have == need:
-			hint.text = "It strikes for %d.\nYou've covered it exactly." % need
+			hint.text = "These cards will be discarded.\nThey block it exactly."
 		else:
-			hint.text = "It strikes for %d.\nYou've covered it with %d to spare." % [need, have - need]
-	act.theme_type_variation = &"MainButton" if solid else &""
+			hint.text = "These cards will be discarded.\nThey block it with %d to spare." % (have - need)
+	if defend:
+		act.theme_type_variation = &"DefendButton" if solid else &"DefendOffer"
+	else:
+		act.theme_type_variation = &"MainButton" if solid else &""
+	_mark_button()
 	if hint.text != _said:
 		_said = hint.text
 		create_tween().tween_property(hint, "modulate:a", 1.0, 0.16).from(0.25)
 	hint.add_theme_color_override("font_color", Palette.DANGER.lightened(0.25) if warn else Palette.PAPER)
+
+
+func _mark_button() -> void:
+	(act.get_child(0) as Mark).defend = flag.defending
 
 
 ## Says what the chosen cards will do. True if it is a warning.
@@ -499,13 +553,19 @@ func _on_joker() -> void:
 func _committed() -> void:
 	chosen.clear()
 	busy = true
+	banner.dismiss()
 	Store.save_run(g)
 	if g.is_over():
 		Store.record(g)
 	var label := act.text
+	var note: String = flag.note
+	var cover: float = flag.cover
 	_refresh()
 	act.text = label
-	act.theme_type_variation = &"MainButton"
+	act.theme_type_variation = &"DefendButton" if flag.defending else &"MainButton"
+	_mark_button()
+	flag.note = note
+	flag.cover = cover
 	act.disabled = true
 	hint.text = ""
 	await _show(g.events.duplicate(true))
@@ -543,6 +603,7 @@ func _after() -> void:
 	if g.is_over():
 		finished.emit(g)
 		return
+	_tell_phase()
 	if g.phase == Game.Phase.STRIKE:
 		beast.threaten(_d(0.3))
 		Sound.play("roar", randf_range(0.9, 1.1))
@@ -758,6 +819,7 @@ func _ev_struck(e: Dictionary) -> void:
 	for i in n:
 		var v: Control = shields[i]
 		var bend := Vector2(randf_range(-150, 90), randf_range(-330, -210))
+		v.guarding = false   # an ordinary card again on the pile
 		v.fly(pile - card_size / 2, _d(0.56), bend, piles.MINI.x / card_size.x, [-TAU, TAU].pick_random(), false, _d(0.05 * i)).tween_callback(func() -> void:
 			piles.add_discard(v.card)
 			v.queue_free())

@@ -1,10 +1,10 @@
 # Active context
 
-Last update: 2026-12-24.
+Last update: 2026-12-25.
 
 ## Now
 
-Version 1.3.1 (code 5) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
+Version 1.4.0 (code 6) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
 
 1.3.0 answers "make the game better in terms of UI and gameplay, makes no mistakes" and "I want the animation more beautiful and smooth". The rules did not change; the engine was checked again against the publisher's PDF. New:
 
@@ -15,6 +15,10 @@ Version 1.3.1 (code 5) is built, for phones `build/twelve-tides.apk` and for com
 - Fixed: face cards on the table (since 1.2.0 and before) lost their picture and suit to the wrong spot.
 
 1.3.1 answers "please add continue and play new, so if I close I can continue my saves". Continuing already worked, but the button was hidden until there was a save, so the user couldn't know. Now Continue is always on the menu (greyed out as "no saved game"), and the screens say "game" and "New game" instead of "voyage" (the code still says voyage). There is one saved game; a new one replaces it, and the New game panel says so.
+
+1.4.0 answers "I can't distinguish between attack phase and defense phase, somehow I use my good card to defense". Attacking is gold with swords, defending is red with a shield: a flag above the hand that counts damage or what is covered, a tray under the hand, the strike box, the main button, and a banner at each change. While defending the suits fade (only numbers count) and chosen cards turn red with a shield. `_paint_phase()` in `table.gd` sets all of it.
+
+The user also thought the shuffle was unfair (a hand all hearts, then all spades). It was measured: a million deals and 400 fresh launches match the exact odds, and 64 hands from the finished page in Chrome and Edge had at most 5 of a suit. Nothing was changed; `test_engine.gd` part `shuffle` now guards it. Spreading suits on purpose would change the odds of the real game, so only do that if the user says yes to it.
 
 Earlier: 1.2.0 added the PC page and the wide layout. 1.1.0 replaced the invented symbols of 1.0.0 with a normal deck. Voyages saved by 1.0.0 still open (`from_dict` reads save version 2).
 

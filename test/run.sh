@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 GODOT="${GODOT:-$HOME/.local/bin/godot}"
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 declare -A pids
-for part in rules random0 random1 random2 random3; do
+for part in rules shuffle random0 random1 random2 random3; do
   timeout 170 "$GODOT" --headless --path . -s test/test_engine.gd -- "part=$part" >"$out/$part" 2>&1 & pids[$part]=$!
 done
 if [ -f test/test_ui.gd ]; then

@@ -11,6 +11,7 @@ const Beasts := preload("res://engine/beasts.gd")
 const Palette := preload("res://ui/palette.gd")
 const Icon := preload("res://ui/suit_icon.gd")
 const Art := preload("res://ui/beast_art.gd")
+const Mark := preload("res://ui/phase_mark.gd")
 
 var card := 0
 var face_up := true:
@@ -36,6 +37,13 @@ var blocked := false:
 		if blocked != v:
 			blocked = v
 			set_process(true)
+## Being used to defend: only its number counts, so its suit fades, and once
+## chosen it turns red and shows a shield.
+var guarding := false:
+	set(v):
+		if guarding != v:
+			guarding = v
+			set_process(true)
 ## How fast it follows its slot.
 var haste := 17.0
 var _font: Font = preload("res://assets/fonts/IBMPlexSans-Medium.ttf")
@@ -45,6 +53,7 @@ var _speed := Vector2.ZERO
 var _lift := 0.0
 var _dim := 0.0
 var _cross := 0.0
+var _guard := 0.0
 var _hover := false
 var _tw: Tween
 static var _shadows := {}
@@ -131,7 +140,9 @@ func _process(delta: float) -> void:
 	var lift := (1.0 if chosen else (0.4 if _hover and not faded else 0.0)) if _gliding else 0.0
 	var dim := 1.0 if faded else 0.0
 	var cross := 1.0 if blocked else 0.0
-	var still := absf(lift - _lift) < 0.004 and absf(dim - _dim) < 0.004 and absf(cross - _cross) < 0.004
+	var guard := 1.0 if guarding else 0.0
+	var still := absf(lift - _lift) < 0.004 and absf(dim - _dim) < 0.004 and absf(cross - _cross) < 0.004 and absf(guard - _guard) < 0.004
+	_guard = guard if still else lerpf(_guard, guard, ease_in)
 	_cross = cross if still else lerpf(_cross, cross, ease_in)
 	_lift = lift if still else lerpf(_lift, lift, ease_in)
 	_dim = dim if still else lerpf(_dim, dim, ease_in)
@@ -170,12 +181,12 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	draw_card(self, _font, card, size, face_up, Vector2.ZERO, chosen, _cross, _dim, _lift)
+	draw_card(self, _font, card, size, face_up, Vector2.ZERO, chosen, _cross, _dim, _lift, _guard)
 
 
 ## Draws one card with its top left corner at `corner`. It sets the transform itself, so a
 ## caller must not.
-static func draw_card(ci: CanvasItem, font: Font, id: int, s: Vector2, up: bool, corner := Vector2.ZERO, lit := false, cross := 0.0, dim := 0.0, lift := 0.0) -> void:
+static func draw_card(ci: CanvasItem, font: Font, id: int, s: Vector2, up: bool, corner := Vector2.ZERO, lit := false, cross := 0.0, dim := 0.0, lift := 0.0, guard := 0.0) -> void:
 	ci.draw_set_transform(corner)
 	var u := s.x / 160.0
 	var radius := int(13 * u)
@@ -189,22 +200,27 @@ static func draw_card(ci: CanvasItem, font: Font, id: int, s: Vector2, up: bool,
 	var tamed := Cards.is_tamed(id)
 	var paper := Palette.DEEP if tamed else Palette.PAPER
 	var ink: Color = Palette.SUIT_LIGHT[suit] if tamed else Palette.SUIT[suit]
-	var edge := Palette.GOLD if lit else (ink if tamed else Palette.PAPER_SHADE)
+	var edge := Palette.GOLD.lerp(Palette.BLOCK, guard) if lit else (ink if tamed else Palette.PAPER_SHADE)
 	ci.draw_style_box(_box(paper, radius, int(maxf(1.5, (8 if lit else 4) * u)), edge), Rect2(Vector2.ZERO, s))
 	var num := Cards.corner(id)
 	var fs := int(62 * u)
 	ci.draw_string(font, Vector2(16 * u, 62 * u), num, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 	var at := Vector2(s.x - 48 * u, s.y - 50 * u)
+	var pip := ink.lerp(paper, 0.74 * guard)
 	if tamed:
 		ci.draw_set_transform(corner + Vector2(s.x * 0.62, s.y * 0.64), 0, Vector2.ONE * 0.31 * u)
 		Art.draw(ci, id - Cards.TAMED_BASE, 0.8)
 		ci.draw_set_transform(corner)
-		Icon.draw(ci, suit, Vector2(30 * u, s.y - 30 * u), 36 * u, ink)
+		Icon.draw(ci, suit, Vector2(30 * u, s.y - 30 * u), 36 * u, pip)
 		at = Vector2(30 * u, s.y - 30 * u)
 		if u > 0.6:  # what it is worth, where there is room to read it
 			ci.draw_string(font, Vector2(0, 40 * u), str(Cards.number_of(id)), HORIZONTAL_ALIGNMENT_RIGHT, s.x - 16 * u, int(32 * u), Palette.GOLD)
 	else:
-		Icon.draw(ci, suit, at, 70 * u, ink)
+		if not (lit and guard > 0.5):
+			Icon.draw(ci, suit, at, 70 * u, pip)
+	if lit and guard > 0.5:
+		ci.draw_style_box(_box(Color(Palette.BLOCK, 0.24), radius), Rect2(Vector2.ZERO, s))
+		Mark.paint(ci, true, Vector2(s.x - 48 * u, s.y - 50 * u), 38 * u, Palette.BLOCK)
 	if cross > 0.01:   # it draws itself across the suit
 		var r := (24 if tamed else 42) * u
 		var tip := at + Vector2(r, r) * (2 * cross - 1)
