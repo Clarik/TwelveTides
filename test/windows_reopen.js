@@ -79,10 +79,12 @@ class Browser {
 		out.started = !!await b.save();
 		await b.key('1', 'Digit1', 49);
 		await b.enter();
-		await wait(400);          // closed in the middle of the attack
-		const before = await b.save();
+		const pressed = Date.now();   // closed in the middle of the attack, once it is stored
+		let before;
+		do before = await b.save(); while (!(before && before.turns_total) && Date.now() - pressed < 4000);
+		out.stored_after_ms = Date.now() - pressed;
 		out.turns = before && before.turns_total;
-		await b.pic('closing');
+		if (ending != 'kill') await b.pic('closing');   // a kill comes at once
 		await b.close(ending);
 		b = new Browser();
 		await b.open();

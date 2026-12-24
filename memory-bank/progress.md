@@ -7,8 +7,8 @@
 - [x] First APK (1.0.0, about 30 MB, arm64, Android 7 or newer): signed, aligned, only the VIBRATE permission. Its unpacked contents run on this machine. Not yet run on a real phone.
 - [x] 1.1.0: a normal deck of cards instead of the invented symbols.
 - [x] 1.2.0: `build/pc/index.html`, the whole game in one page for a PC, with a layout for wide windows. Tested from disk in Chromium, Firefox, and Windows Chrome and Edge.
-- [x] 1.3.0: move preview, warnings, "Pick for me", hurrying, keyboard, sorting, piles to look through, records; new scenery, beasts, effects and motion. `test/test_motion.gd` checks every movement for jumps. In Windows Chrome no frame of three turns took over 30 ms.
-- [x] 1.3.1: Continue always on the menu, plain words. Checked by closing the whole browser in the middle of an attack and opening it again (Windows Chrome and Edge, from the `wsl.localhost` address the user has).
+- [x] 1.3.0: move preview, warnings, "Pick for me", hurrying, keyboard, sorting, piles to look through, records; new scenery, beasts, effects and motion. `test/test_motion.gd` checks every movement for jumps. In Windows Chrome no frame of three turns took over 30 ms on a quiet computer; with other heavy work running, a few took 35 to 50 ms.
+- [x] 1.3.1: Continue always on the menu, plain words. Checked by closing the whole browser in the middle of an attack and opening it again (Windows Chrome and Edge, from the `wsl.localhost` address the user has). Firefox under WSL: the same page reopened and continued.
 - [ ] The user has played it on their phone
 
 Ideas not asked for, so not built: daily voyage, guided first fight, undo, dragging cards.
