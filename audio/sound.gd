@@ -20,22 +20,28 @@ const EFFECTS := {
 var track := ""
 var _music: AudioStreamPlayer
 var _old: AudioStreamPlayer
+var _fade: Tween
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for bus in ["Music", "Effects"]:
+	# Each piece of music fades on a bus of its own. Changing a player's volume every
+	# frame can crash the engine's sound thread (seen in tests at thousands of frames
+	# a second).
+	for bus in ["Music", "Effects", "MusicA", "MusicB"]:
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+		if bus.length() == 6:
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, "Music")
 	for key: String in TRACKS:
 		var s: AudioStreamWAV = TRACKS[key]
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_begin = 0
 		s.loop_end = int(round(s.get_length() * s.mix_rate))
-	_music = _player("Music")
-	_old = _player("Music")
+	_music = _player("MusicA")
+	_old = _player("MusicB")
 	for i in 10:
 		_pool.append(_player("Effects"))
 	apply_volume()
@@ -72,14 +78,24 @@ func music(name_: String) -> void:
 	var gone := _music
 	_music = _old
 	_old = gone
-	var tw := create_tween().set_parallel()
-	tw.tween_property(_old, "volume_db", -50.0, 1.2)
+	if _fade:
+		_fade.kill()   # or it would stop the new piece as it ends
+	_fade = create_tween().set_parallel()
+	_fade.tween_method(_loud.bind(_old.bus), _volume(_old.bus), -50.0, 1.2)
 	if name_ != "":
 		_music.stream = TRACKS[name_]
-		_music.volume_db = -30
+		_loud(-30.0, _music.bus)
 		_music.play()
-		tw.tween_property(_music, "volume_db", 0.0, 0.9)
-	tw.chain().tween_callback(gone.stop)
+		_fade.tween_method(_loud.bind(_music.bus), -30.0, 0.0, 0.9)
+	_fade.chain().tween_callback(gone.stop)
+
+
+func _loud(db: float, bus: StringName) -> void:
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus), db)
+
+
+func _volume(bus: StringName) -> float:
+	return AudioServer.get_bus_volume_db(AudioServer.get_bus_index(bus))
 
 
 func _notification(what: int) -> void:

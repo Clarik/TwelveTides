@@ -71,6 +71,7 @@ func _initialize() -> void:
 	await warnings()
 	await low_deck()
 	await two_taps()
+	await music()
 	await no_saving()
 	await close_and_continue()
 	where = "slow phone"
@@ -677,6 +678,20 @@ func no_saving() -> void:
 	ok(not store.trouble and JSON.stringify(store.load_run().to_dict()) == left, "saving again as soon as it can")
 	main._to_menu()
 	await wait(1.0)
+
+
+## Leaving a screen before its music has finished fading in.
+func music() -> void:
+	where = "music"
+	var sound: Node = root.get_node("Sound")
+	for gap: float in [0.0, 0.3, 0.8, 1.1]:
+		for piece: String in ["battle", "menu", "abyss", "menu"]:
+			sound.music(piece)
+			await wait(gap)
+		await wait(1.5)
+		ok(sound._music.playing and sound._music.stream == sound.TRACKS.menu, "the last piece goes on, %.1f s apart" % gap)
+		ok(is_zero_approx(sound._volume(sound._music.bus)), "at full volume")
+		ok(not sound._old.playing, "and nothing plays under it")
 
 
 ## A double tap, or two fingers, within one frame: only the first one counts.
