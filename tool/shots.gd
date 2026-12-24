@@ -118,6 +118,7 @@ func _initialize() -> void:
 	if want_part("joker"):
 		await position(6, [c(0, 7), c(1, 4), c(2, 9), 128 + 3])
 		main.table._on_joker()
+		await wait(0.5)
 		await shot("joker-0")
 		main.table._on_joker()
 		await wait(0.35)

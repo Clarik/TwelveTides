@@ -286,13 +286,19 @@ func _beaten(clean: bool) -> void:
 	_check_play()
 
 
+## A joker is only a way out if there is a card left for it to draw: the deck is
+## never refilled by one, so with an empty deck the game is already lost.
+func _can_be_saved() -> bool:
+	return jokers > 0 and not deck.is_empty()
+
+
 func _check_play() -> void:
-	if hand.is_empty() and jokers == 0:
+	if hand.is_empty() and not _can_be_saved():
 		_lose()
 
 
 func _check_strike() -> void:
-	if total_of(hand) < strike_now() and jokers == 0:
+	if total_of(hand) < strike_now() and not _can_be_saved():
 		_lose()
 
 

@@ -93,6 +93,7 @@ func turn(what: String, hand: Array, id: int, health: int, shield: int, play: Ar
 	await quiet()
 	if play.is_empty():
 		main.table._on_joker()
+		await wait(0.5)
 		main.table._on_joker()
 	else:
 		for card: int in play:

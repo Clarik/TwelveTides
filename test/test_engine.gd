@@ -36,6 +36,10 @@ func _init() -> void:
 	if part == "all" or part == "shuffle":
 		current = "shuffle"
 		_fair_shuffle()
+	if part == "all" or part == "losing":
+		current = "losing"
+		_loss_with_jokers()
+		_loss_while_defending()
 	for k in 4:
 		if part == "all" or part == "random%d" % k:
 			current = "random%d" % k
@@ -276,6 +280,20 @@ func test_losing() -> void:
 	g.play(ints([c(C, 1)]))
 	g.take_strike(ints([c(S, 10)]))
 	eq(g.phase, Game.Phase.PLAY, "an empty hand is fine with a joker left")
+	g = fight(GULPER, [c(C, 1), c(S, 10)])
+	g.play(ints([c(C, 1)]))
+	g.deck.clear()
+	g.take_strike(ints([c(S, 10)]))
+	eq(g.phase, Game.Phase.LOST, "unless the deck has nothing for it to draw")
+	g = fight(GULPER, [c(C, 1), c(S, 5)])
+	g.deck.clear()
+	g.play(ints([c(C, 1)]))
+	eq(g.phase, Game.Phase.LOST, "nor can that joker help against a strike")
+	g = fight(GULPER, [c(C, 1), c(S, 5)])
+	g.deck = ints([c(H, 10)])
+	g.play(ints([c(C, 1)]))
+	eq(g.phase, Game.Phase.STRIKE, "one card in the deck is still a chance")
+	ok(g.refresh() and g.take_strike(ints([c(H, 10)])), "and it can save you")
 
 
 func test_joker() -> void:
@@ -459,6 +477,55 @@ func test_certain_loss() -> void:
 		ok(warned[why] > 50, "met '%s' often enough (%d)" % [why, warned[why]])
 	var safe := fight(GULPER, [c(C, 1), c(S, 2)])
 	eq(Advice.certain_loss(safe, ints([c(C, 1)])), "", "never with a joker left")
+
+
+## With a joker left only an empty deck makes a loss certain.
+func _loss_with_jokers() -> void:
+	var dice := RandomNumberGenerator.new()
+	var warned := 0
+	for s in 150:
+		dice.seed = s
+		var g := Game.new()
+		g.start(s, Beasts.EASY)
+		g.deck = g.deck.slice(0, s % 7)   # nearly used up
+		while not g.is_over():
+			if g.phase == Game.Phase.PLAY and g.jokers > 0:
+				for pick: Array[int] in g.legal_plays():
+					var why := Advice.certain_loss(g, pick)
+					if why == "" and g.preview(pick).draw > 0:
+						continue
+					var after := _copy(g)
+					after.play(pick)
+					var alive := not after.is_over() or after.phase == Game.Phase.WON
+					if after.phase == Game.Phase.STRIKE and after.deck.is_empty():
+						alive = _covers(after).any(func(cover: Array) -> bool:
+							var end := _copy(after)
+							end.take_strike(ints(cover))
+							return not end.is_over())
+					eq(alive, why == "", "joker, seed %d, hand %s, deck %d, played %s" % [s, g.hand, g.deck.size(), pick])
+					warned += 1 if why != "" else 0
+			Bot.random_step(g, dice)
+	ok(warned > 50, "met often enough (%d)" % warned)
+
+
+## Defending with the whole hand leaves nothing to play.
+func _loss_while_defending() -> void:
+	var dice := RandomNumberGenerator.new()
+	var warned := 0
+	for s in 200:
+		dice.seed = s
+		var g := Game.new()
+		g.start(s, s % 3)
+		while not g.is_over():
+			if g.phase == Game.Phase.STRIKE and g.hand.size() <= 5:
+				for cover: Array in _covers(g):
+					var why := Advice.certain_loss(g, ints(cover))
+					var end := _copy(g)
+					end.take_strike(ints(cover))
+					eq(end.phase == Game.Phase.LOST, why != "", "defending, seed %d, hand %s, gave %s" % [s, g.hand, cover])
+					warned += 1 if why != "" else 0
+			Bot.random_step(g, dice)
+	ok(warned > 50, "met often enough while defending (%d)" % warned)
 
 
 func test_left_in_deck() -> void:

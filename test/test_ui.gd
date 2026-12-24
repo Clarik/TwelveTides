@@ -69,6 +69,7 @@ func _initialize() -> void:
 	await whole_voyage(find_seed(2, false), 2, false)
 	await play_again()
 	await warnings()
+	await low_deck()
 	await close_and_continue()
 	where = "slow phone"
 	var was := root.content_scale_mode
@@ -359,7 +360,9 @@ func check_choice() -> void:
 	elif g.total_of(g.hand) >= g.strike_now():
 		var have := g.total_of(t.chosen)
 		ok(t.act.disabled == (have < g.strike_now()), "discard button only when covered")
-		ok(t.act.text.begins_with("Discard %d" % have), "discard button: %s" % t.act.text)
+		var doom := Advice.certain_loss(g, t.chosen) if have >= g.strike_now() else ""
+		ok(t.act.text == "Discard anyway" if doom != "" else t.act.text.begins_with("Discard %d" % have), "discard button: %s" % t.act.text)
+		ok(t.hint.text.contains("This ends the game") == (doom != ""), "defending: %s" % t.hint.text)
 	check_phase()
 
 
@@ -450,7 +453,11 @@ func whole_voyage(s: int, level: int, expect_win: bool) -> void:
 		var t: Control = main.table
 		if first.kind == "refresh":
 			await tap_on(t.joker)
-			ok(g.jokers == plan.jokers + 1, "the first tap only asks")
+			await tap_on(t.joker)
+			ok(g.jokers == plan.jokers + 1, "the first tap only asks, and a double tap does no more")
+			var n := mini(8, g.deck.size())
+			ok(t.hint.text.to_lower().contains("draw 8" if n == 8 else ("draw the last card" if n == 1 else "last %d cards" % n)), "says how many it draws: %s" % t.hint.text)
+			await wait(0.5)
 			await tap_on(t.joker)
 			used_joker = true
 		else:
@@ -606,6 +613,55 @@ func warnings() -> void:
 		check_choice()
 		check_fits(main.table.get_node("Safe"), "warning")
 		ok(main.table.hint.get_line_count() <= 2 and main.table.hint.size.y < 100, "the warning fits: %s" % main.table.hint.text)
+	main._to_menu()
+	await wait(1.0)
+
+
+## Opens the table on made-up cards. Every other card has been discarded.
+func deal(hand: Array, deck: Array, jokers: int, defend := false) -> Game:
+	var g := Game.new()
+	g.start(77, 0)
+	g.jokers = jokers
+	g.hand.assign(hand)
+	g.deck.assign(deck)
+	g.discard.assign(Cards.full_crew().filter(func(c: int) -> bool: return not (hand.has(c) or deck.has(c))))
+	if defend:
+		g.phase = Game.Phase.STRIKE
+	main._open_table(g, false)
+	await wait(0.8)
+	await settle()
+	return g
+
+
+## What the screen says when the deck is nearly used up.
+func low_deck() -> void:
+	where = "low deck"
+	for w: Array in [[[5, 6, 7], "the last 3 cards"], [[5], "the last card"], [[], "The deck is empty"]]:
+		var g := await deal([3, 34, 10 + 96], w[0], 2)
+		await tap_on(main.table.joker)
+		ok(main.table.hint.text.contains(w[1]), "%d left: %s" % [w[0].size(), main.table.hint.text])
+		ok(main.table.hint.get_line_count() <= 2, "it fits")
+		await wait(0.5)
+		await tap_on(main.table.joker)
+		ok(g.jokers == 1 and g.hand.size() == w[0].size(), "draws what there is")
+		ok(g.is_over() == w[0].is_empty(), "and nothing drawn is the end")
+		if g.is_over():
+			for i in 600:
+				await process_frame
+				if not main.panels.is_empty():
+					break
+			ok(not main.panels.is_empty(), "the end is shown")
+		else:
+			await settle()
+	# A whole hand given up while less would do
+	var g := await deal([9, 3 + 32, 2 + 64], [5], 0, true)
+	for c: int in g.hand.duplicate():
+		await tap_on(main.table.views[c])
+		check_choice()
+	ok(main.table.act.text == "Discard anyway", "warns before the last cards go")
+	await tap_on(main.table.views[2 + 64])
+	check_choice()
+	ok(main.table.act.text == "Discard 12", "and not once one stays")
 	main._to_menu()
 	await wait(1.0)
 

@@ -370,6 +370,11 @@ func _refresh() -> void:
 			hint.text = "These cards will be discarded.\nThey block it exactly."
 		else:
 			hint.text = "These cards will be discarded.\nThey block it with %d to spare." % (have - need)
+		if Advice.certain_loss(g, chosen) != "":
+			warn = true
+			solid = false
+			act.text = "Discard anyway"
+			hint.text = "This ends the game: you'd have no cards left."
 	if defend:
 		act.theme_type_variation = &"DefendButton" if solid else &"DefendOffer"
 	else:
@@ -543,11 +548,28 @@ func _on_joker() -> void:
 	if _sure <= 0:
 		_sure = 3.0
 		_refresh()
-		hint.text = "Discard your whole hand and draw 8?\nTap again to do it."
+		hint.text = _joker_question()
+		_deaf = PAUSE   # so a double tap doesn't spend it
+		return
+	if _deaf > 0:
 		return
 	_sure = 0
 	if g.refresh():
 		_committed()
+
+
+func _joker_question() -> String:
+	var left := g.deck.size()
+	if left == 0:
+		return "The deck is empty, so you'd draw nothing.\nThis ends the game. Tap again to do it."
+	var draw := "draw 8"
+	if left == 1:
+		draw = "draw the last card"
+	elif left < Beasts.HAND_LIMIT:
+		draw = "draw the last %d cards" % left
+	if g.hand.is_empty():
+		return "D%s?\nTap again to do it." % draw.substr(1)
+	return "Discard your whole hand and %s?\nTap again to do it." % draw
 
 
 func _committed() -> void:
@@ -949,12 +971,13 @@ func _ev_won() -> void:
 func _ev_lost() -> void:
 	track.show_game(g)
 	Sound.music("")
+	var useless := "\nThe deck is empty, so a joker can't help." if g.jokers > 0 else ""
 	if not g.hand.is_empty():
-		hint.text = "Your hand is worth %d. It strikes for %d." % [g.total_of(g.hand), g.strike_now()]
+		hint.text = "Your hand is worth %d. It strikes for %d." % [g.total_of(g.hand), g.strike_now()] + useless
 		await _wait(0.9)
 		await _beast_attack(_at(hand_area, hand_area.size / 2))
 	else:
-		hint.text = "No cards left to play."
+		hint.text = "No cards left to play." + useless
 		await _wait(0.9)
 	Sound.play("lose")
 	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

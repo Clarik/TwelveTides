@@ -27,13 +27,20 @@ static func cheapest_cover(g: Game) -> Array[int]:
 	return best
 
 
-## Why this play is certain to end the voyage, or "" if it isn't. A play that
-## draws cards is never certain, and neither is any play with a joker left.
+## Why attacking or defending with these cards is certain to end the voyage, or ""
+## if it isn't. A play that draws cards is never certain, and nothing is while a
+## joker still has a card to draw.
 static func certain_loss(g: Game, cards: Array[int]) -> String:
-	if g.jokers > 0 or g.play_problem(cards) != "":
+	if g.phase == Game.Phase.STRIKE:
+		var saved := g.jokers > 0 and not g.deck.is_empty()
+		var all := cards.size() == g.hand.size() and g.total_of(cards) >= g.strike_now()
+		return "cards" if all and not saved else ""
+	if g.play_problem(cards) != "":
 		return ""
 	var p := g.preview(cards)
 	if p.draw > 0 or (p.beaten and g.tide == g.order.size() - 1):
+		return ""
+	if g.jokers > 0 and g.deck.size() + p.recall + (1 if p.clean else 0) > 0:
 		return ""
 	var lowest := 1 << 30
 	for c in g.hand:
