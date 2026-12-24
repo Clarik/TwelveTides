@@ -5,6 +5,11 @@
 - `Game.preview(cards)` works out a move and `Game.play(cards)` applies that same result, so the screen can never promise something different.
 - Same seed + same actions = same game. All randomness goes through `game.rng`.
 - Saves store the 64-bit random state as text, because JSON numbers lose digits.
+- `Game._sound(d)` says whether a save can be true: every card exactly once, everything within bounds. `from_dict` refuses anything else. A new field in the save needs a check there.
+- `Store.trouble` is true while saving fails. Every write is checked, and the last game is also kept in memory.
+- **Fade a bus, never a player.** Changing an `AudioStreamPlayer`'s volume every frame can crash the sound thread of Godot 4.8 (it frees a list the mixer may still be reading). Each piece of music has a bus of its own (`MusicA`, `MusicB`) that goes into `Music`.
+- **One screen change at a time.** `_dark(true)` raises the curtain at once, and everything that opens or leaves a table first asks `_changing()`.
+- **One browser tab plays.** All tabs share the same files and each writes all of them, so `tool/web_shell.html` keeps the newest tab's number in localStorage and older tabs step aside.
 - Scripts load each other with `preload`, not `class_name`, so tests run without an editor import first.
 - `ui/table.gd` turns taps into engine actions, saves, then plays `game.events` back in order as animation (`_ev_*`). It never works out rules itself.
 - `ui/main.gd` owns the menu, all pop-up panels and moving between screens. `Store` (data/store.gd) and `Sound` (audio/sound.gd) are autoloads.

@@ -4,7 +4,7 @@ Last update: 2026-12-25.
 
 ## Now
 
-Version 1.4.0 (code 6) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
+Version 1.4.1 (code 7) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
 
 1.3.0 answers "make the game better in terms of UI and gameplay, makes no mistakes" and "I want the animation more beautiful and smooth". The rules did not change; the engine was checked again against the publisher's PDF. New:
 
@@ -19,6 +19,21 @@ Version 1.4.0 (code 6) is built, for phones `build/twelve-tides.apk` and for com
 1.4.0 answers "I can't distinguish between attack phase and defense phase, somehow I use my good card to defense". Attacking is gold with swords, defending is red with a shield: a flag above the hand that counts damage or what is covered, a tray under the hand, the strike box, the main button, and a banner at each change. While defending the suits fade (only numbers count) and chosen cards turn red with a shield. `_paint_phase()` in `table.gd` sets all of it.
 
 The user also thought the shuffle was unfair (a hand all hearts, then all spades). It was measured: a million deals and 400 fresh launches match the exact odds, and 64 hands from the finished page in Chrome and Edge had at most 5 of a suit. Nothing was changed; `test_engine.gd` part `shuffle` now guards it. Spreading suits on purpose would change the odds of the real game, so only do that if the user says yes to it.
+
+1.4.1 answers "please check if there's an edge case in this game, the rules are still the same". The rules were compared with the publisher's PDF again and with a second set of rules written on its own (`test/referee.py`); they are unchanged. Found and fixed:
+
+- With no cards to play or defend with and an empty deck, a joker can't help, but the game went on waiting for it. It now ends at once.
+- The joker question always promised 8 cards. It now says how many are left, and that an empty deck ends the game. A quick double tap no longer answers it.
+- Defending with every card in hand ended the game without a warning.
+- A failed save was reported as saved. The game now says "Saving isn't working" once, and keeps the game in memory until it is closed.
+- A damaged save could be loaded with missing or double cards. `Game._sound()` refuses it.
+- Two browser tabs undid each other's saves. Only the newest tab plays; the older one offers "Play here".
+- Two taps within one frame on Continue or a level opened two tables and dealt the cards twice.
+- Ctrl, Alt and Windows key shortcuts played the game (Ctrl+S sorted the hand).
+- Changing screens within 1.2 seconds left the game without music.
+- The music fade could crash the engine's sound thread (only seen in tests at thousands of frames a second).
+
+Asked on 2026-12-23 and not answered: whether to add a "Balanced hands" setting (off by default). Don't add it without a yes.
 
 Earlier: 1.2.0 added the PC page and the wide layout. 1.1.0 replaced the invented symbols of 1.0.0 with a normal deck. Voyages saved by 1.0.0 still open (`from_dict` reads save version 2).
 
