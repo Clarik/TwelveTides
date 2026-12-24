@@ -108,10 +108,12 @@ func wait(sec: float) -> void:
 		await process_frame
 
 
-func key(code: Key) -> void:
+func key(code: Key, with := "") -> void:
 	for down in [true, false]:
 		var e := InputEventKey.new()
 		e.keycode = code
+		if with != "":
+			e.set(with + "_pressed", true)
 		e.pressed = down
 		screen.push_input(e, true)
 		await process_frame
@@ -696,6 +698,15 @@ func low_deck() -> void:
 			ok(not main.panels.is_empty(), "the end is shown")
 		else:
 			await settle()
+	# Shortcuts of the browser or the computer don't play the game
+	var still := await deal([3, 34, 10 + 96], [5, 6], 2)
+	for with: String in ["ctrl", "alt", "meta"]:
+		for code: Key in [KEY_1, KEY_J, KEY_S, KEY_ESCAPE]:
+			var sorted: bool = store.by_number
+			await key(code, with)
+			ok(main.table.chosen.is_empty() and main.table._sure <= 0 and store.by_number == sorted and main.panels.is_empty(), "%s and %s do nothing" % [with, OS.get_keycode_string(code)])
+	await key(KEY_1)
+	ok(main.table.chosen.size() == 1 and still.jokers == 2, "the key alone still works")
 	# A whole hand given up while less would do
 	var g := await deal([9, 3 + 32, 2 + 64], [5], 0, true)
 	for c: int in g.hand.duplicate():

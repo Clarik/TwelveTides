@@ -174,6 +174,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var used := true
+	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+		return   # meant for the browser or the computer
 	if event.keycode == KEY_ESCAPE:
 		_step_back()
 	elif _changing():
