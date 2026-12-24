@@ -256,6 +256,16 @@ user_pref("app.update.auto", false);
         key = {"Escape": "\ue00c"}[name]
         self._act("key", "keys", {"type": "keyDown", "value": key}, {"type": "pause", "duration": 100}, {"type": "keyUp", "value": key})
 
+    def tab(self):
+        return self.send("WebDriver:GetWindowHandle")["value"]
+
+    def new_tab(self):
+        self.show(self.send("WebDriver:NewWindow", type="tab", focus=True)["handle"])
+
+    def show(self, tab):
+        self.send("WebDriver:SwitchToWindow", handle=tab, focus=True)
+        self.wait(1.5)
+
     def picture(self, name):
         if PICTURES:
             data = self.send("WebDriver:TakeScreenshot", full=False)["value"]
@@ -395,6 +405,28 @@ def play(b, turns):
     return actions
 
 
+def two_tabs(b, address, before):
+    """Only the newest tab plays. (Chrome and Edge: windows_reopen.sh chrome tabs)"""
+    aside = "(document.getElementById('here') || {}).hidden === false"
+    first = b.tab()
+    b.new_tab()
+    ok(load(b, address), "it opens in a second tab")
+    second = b.tab()
+    b.show(first)
+    ok(b.js(aside), "the first tab steps aside")
+    b.picture("aside")
+    b.show(second)
+    ok(not b.js(aside) and b.js(SAVED).get("voyage.json") == before, "the second tab has the game")
+    b.show(first)
+    b.js("document.getElementById('here').click()")
+    b.wait(9)
+    ok(not b.js(aside) and b.js("!document.getElementById('status')"), "the first tab takes the game back")
+    ok(b.js(SAVED).get("voyage.json") == before, "with nothing lost")
+    b.show(second)
+    ok(b.js(aside), "and the second steps aside")
+    b.show(first)
+
+
 def run(b, address):
     t = time.time()
     ok(load(b, address), "the page opens from disk")
@@ -437,6 +469,8 @@ def run(b, address):
         b.wait(4)
         b.picture("continued")
         ok(b.js(SAVED).get("voyage.json") == before, "and continuing changes nothing")
+        if PART.startswith("firefox"):
+            two_tabs(b, address, before)
     errors, outside = b.trouble(address)
     ok(not outside, f"it asks for nothing outside the page: {outside}")
     ok(not errors, "no errors: " + " | ".join(dict.fromkeys(errors))[:1500])

@@ -33,8 +33,8 @@ class Browser {
 			this.p.stdio[3].write(JSON.stringify({ id: n, method, params, ...(this.session ? { sessionId: this.session } : {}) }) + '\0');
 		});
 	}
-	async open() {
-		const page = (await this.send('Target.getTargets')).targetInfos.find(t => t.type == 'page');
+	async open(tab) {
+		const page = tab ? { targetId: tab } : (await this.send('Target.getTargets')).targetInfos.find(t => t.type == 'page');
 		this.session = (await this.send('Target.attachToTarget', { targetId: page.targetId, flatten: true })).sessionId;
 		for (const d of ['Page', 'Runtime']) await this.send(d + '.enable');
 		await this.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
@@ -71,6 +71,10 @@ class Browser {
 	let b;
 	try {
 		b = new Browser();
+		if (ending == 'tabs') {
+			await require('./windows_tabs.js')(b, out, { wait, W, H, K });
+			throw 'done';
+		}
 		await b.open();
 		await b.enter();          // the gold button: a new game
 		await wait(700);
@@ -94,7 +98,7 @@ class Browser {
 		await wait(3000);
 		await b.pic('continued');
 		out.same_after_continue = !!before && JSON.stringify(await b.save()) === JSON.stringify(before);
-	} catch (e) { out.error = String(e); }
+	} catch (e) { if (e !== 'done') out.error = String(e); }
 	console.log(JSON.stringify(out, null, 1));
 	if (b) await b.close();
 	process.exit(0);

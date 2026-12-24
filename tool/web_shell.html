@@ -19,6 +19,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1824; tou
 #status progress::-webkit-progress-value { background: #f2c14e; }
 #status progress::-moz-progress-bar { background: #f2c14e; }
 #status p { margin: 0 24px; max-width: 34em; white-space: pre-line; }
+#status button { font: inherit; font-size: 20px; padding: 14px 36px; border: 0; border-radius: 10px; background: #f2c14e; color: #1b2430; cursor: pointer; }
+#status button:hover, #status button:focus-visible { background: #f7d583; }
 </style>
 </head>
 <body>
@@ -27,6 +29,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1824; tou
 	<h1>$GODOT_PROJECT_NAME</h1>
 	<progress id="progress" aria-label="Loading"></progress>
 	<p id="notice" hidden></p>
+	<button id="here" type="button" hidden>Play here</button>
 </div>
 <noscript>This game needs JavaScript.</noscript>
 <!--FILES-->
@@ -140,12 +143,54 @@ function fail(why) {
 	progress.hidden = true;
 }
 
+// Every tab writes all of the game's files, so an older tab would undo what a newer
+// one saved. Only the newest plays. An older one loads again without the game, and
+// can take the game back.
+const TURN = 'twelve-tides-tab';
+const me = Date.now() + '-' + Math.random();
+let aside = false;
+try {
+	aside = sessionStorage.getItem(TURN) === 'aside';
+	if (!aside) {
+		localStorage.setItem(TURN, me);
+		const check = () => {
+			const newest = localStorage.getItem(TURN);
+			if (newest && newest !== me && !aside) {
+				aside = true;
+				sessionStorage.setItem(TURN, 'aside');
+				location.reload();
+			}
+		};
+		addEventListener('storage', check);
+		addEventListener('pageshow', check);
+		addEventListener('focus', check);
+		document.addEventListener('visibilitychange', check);
+	}
+} catch (e) {
+	// No storage here, so no saves to protect either.
+}
+
+function waitAside() {
+	const notice = document.getElementById('notice');
+	const here = document.getElementById('here');
+	notice.textContent = 'The game is open in another tab or window.\nYour game is saved, so you can go on with it here.';
+	notice.hidden = here.hidden = false;
+	progress.hidden = true;
+	here.addEventListener('click', () => {
+		sessionStorage.removeItem(TURN);
+		location.reload();
+	});
+	here.focus();
+}
+
 const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
 if (!window.DecompressionStream) {
 	missing.push('DecompressionStream');
 }
 if (missing.length > 0) {
 	fail('This browser is missing something the game needs. An up-to-date Chrome, Edge or Firefox should work.\n' + missing.join('\n'));
+} else if (aside) {
+	waitAside();
 } else {
 	// Let the page show itself before the heavy work starts.
 	requestAnimationFrame(() => setTimeout(() => {
