@@ -26,6 +26,5 @@ func step() -> float:
 
 func _draw() -> void:
 	for i in cards.size():
-		draw_set_transform(Vector2(i * step(), 0))
-		CardView.draw_card(self, _font, cards[i], MINI, true)
+		CardView.draw_card(self, _font, cards[i], MINI, true, Vector2(i * step(), 0))
 	draw_set_transform(Vector2.ZERO)

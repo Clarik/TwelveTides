@@ -2,8 +2,11 @@
 extends Control
 ## The coast at night: sky, moon, lighthouse and moving water.
 ## Used twice on the table: once behind the beast, once (front_only) in front.
+## The shaders paint everything soft; only the lighthouse itself is drawn here.
 
 const Palette := preload("res://ui/palette.gd")
+const NOISE := preload("res://assets/noise.png")
+const ABOVE := 40.0   # room for wave crests over the horizon
 
 @export var front_only := false
 ## Where the horizon sits, as a share of the height.
@@ -18,85 +21,129 @@ const Palette := preload("res://ui/palette.gd")
 @export var moon := Vector2(0.15, 0.24)
 ## Extra brightness for the beam, used when a joker is played.
 var flare := 0.0
+## Rings on the water around a beast: where, how wide, how strong.
+var ripple := Vector3.ZERO
 var t := 0.0
-var _stars: Array[Vector3] = []
+var _sky: ColorRect
+var _shore: Control
+var _beam: ColorRect
+var _sea: ColorRect
+var _drawn := []   # what the lighthouse was last drawn for
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var r := RandomNumberGenerator.new()
-	r.seed = 12
-	for i in 70:
-		_stars.append(Vector3(r.randf(), r.randf(), r.randf_range(1.0, 2.6)))
+	if not front_only:
+		_sky = _paint(preload("res://ui/sky.gdshader"))
+		_shore = Control.new()
+		_shore.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_shore, false, INTERNAL_MODE_FRONT)
+		_shore.draw.connect(_draw_shore)
+		_beam = _paint(preload("res://ui/beam.gdshader"))
+	_sea = _paint(preload("res://ui/sea.gdshader"))
+	_update()
+
+
+func _paint(shader: Shader) -> ColorRect:
+	var r := ColorRect.new()
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	m.set_shader_parameter("noise", NOISE)
+	r.material = m
+	add_child(r, false, INTERNAL_MODE_FRONT)
+	return r
+
+
+func _give(r: ColorRect, values: Dictionary) -> void:
+	for key: String in values:
+		(r.material as ShaderMaterial).set_shader_parameter(key, values[key])
 
 
 func _process(delta: float) -> void:
 	t += delta
-	queue_redraw()
+	_update()
 
 
-func _draw() -> void:
+func _update() -> void:
 	var w := size.x
 	var hy := size.y * horizon
 	var a := Color("16324a").lerp(Color("131f45"), clampf(depth, 0, 1)).lerp(Color("2a1536"), clampf(depth - 1, 0, 1))
 	var sea := a.lerp(Color("5c8fa3"), dawn)
-	if front_only:
-		_wave(hy + 6, 11, 0.9, 210, sea.lightened(0.10), size.y)
-		_wave(hy + 40, 13, -1.2, 260, sea, size.y)
-		draw_rect(Rect2(0, hy + 66, w, size.y - hy - 66), sea.darkened(0.45 * (1.0 - dawn * 0.6)))
-		_wave(hy + 74, 9, 0.8, 190, sea.darkened(0.45 * (1.0 - dawn * 0.6)), size.y)
-		return
-	var top := Color("0a121d").lerp(Color("120a1c"), clampf(depth - 1, 0, 1)).lerp(Color("6f9fc4"), dawn)
-	var low := Color("20425a").lerp(Color("252a5c"), clampf(depth, 0, 1)).lerp(Color("4a1f48"), clampf(depth - 1, 0, 1)).lerp(Color("f6c58b"), dawn)
-	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(w, 0), Vector2(w, hy + 40), Vector2(0, hy + 40)]), PackedColorArray([top, top, low, low]))
-	for s in _stars:
-		draw_circle(Vector2(s.x * w, s.y * hy * 0.9), s.z, Color(Palette.PAPER, (0.35 + 0.3 * sin(t * 1.3 + s.x * 40)) * (1 - dawn)))
-	draw_circle(Vector2(w * moon.x, hy * moon.y), 34, Color(Palette.PAPER, 0.9 * (1 - dawn)))
-	draw_circle(Vector2(w * moon.x + 13, hy * moon.y - 7), 29, top.lerp(low, hy * moon.y / (hy + 40)))
-	if dawn > 0:
-		draw_circle(Vector2(w * 0.3, hy + 40 - 90 * dawn), 60, Color(Color("fff0cf"), dawn))
-	_lighthouse(Vector2(w * 0.84, hy + 16), hy)
-	_wave(hy, 7, 0.5, 170, sea.lightened(0.16), size.y)
-
-
-func _lighthouse(base: Vector2, hy: float) -> void:
-	var h := clampf(hy * 0.44, 130, 260)
-	var lamp := base + Vector2(0, -h)
+	var lamp := _lamp()
 	var on := light * (1 - dawn * 0.8)
-	if on > 0.01:
-		for k in 2:
-			var a := t * 0.5 + k * PI
-			# A turning beam, squashed so it seems to sweep towards us
-			var dir := Vector2(cos(a), sin(a) * 0.20 - 0.05)
-			var side := dir.orthogonal().normalized() * (50 + 110 * (0.5 + 0.5 * sin(a)))
-			var far := lamp + dir * (size.x * 1.3)
-			var c := Color(Color("ffe9ad"), minf(0.75, (0.20 + flare * 0.5) * on))
-			draw_polygon(PackedVector2Array([lamp, far - side, far + side]), PackedColorArray([c, Color(c, 0), Color(c, 0)]))
-		draw_circle(lamp, 46 + flare * 90, Color(Color("ffe08a"), (0.16 + flare * 0.3) * on))
+	var moonlight := Color(0.36, 0.42, 0.46) * (1 - dawn)
+	var lamplight := Color(0.42, 0.33, 0.16) * (on * (0.55 + 0.45 * absf(sin(t * 0.5))) + flare)
+	var dark := sea.darkened(0.45 * (1.0 - dawn * 0.6))
+	var rows := 1
+	var shape := PackedVector4Array([Vector4(0, 7, 0.5, 170), Vector4.ZERO, Vector4.ZERO])
+	var tone := PackedColorArray([sea.lightened(0.16), sea, sea])
+	if front_only:
+		rows = 3
+		shape = PackedVector4Array([Vector4(8, 10, 0.9, 250), Vector4(42, 11, -1.1, 310), Vector4(76, 8, 0.8, 230)])
+		tone = PackedColorArray([sea.lightened(0.10), sea, dark])
+	_sea.position = Vector2(0, hy - ABOVE)
+	_sea.size = Vector2(w, (size.y - hy if front_only else 60.0) + ABOVE)
+	_give(_sea, {"size": _sea.size, "above": ABOVE, "t": t, "rows": rows, "shape": shape, "tone": tone,
+		"moon_tone": moonlight if front_only else moonlight * 1.3, "lamp_tone": lamplight,
+		"moon_x": w * moon.x, "lamp_x": lamp.x, "ripple": ripple})
+	if front_only:
+		return
+	_sky.size = Vector2(w, hy + 60)
+	_give(_sky, {"size": _sky.size, "hy": hy, "t": t, "dawn": dawn, "moon": Vector2(w * moon.x, hy * moon.y),
+		"top": Color("0a121d").lerp(Color("120a1c"), clampf(depth - 1, 0, 1)).lerp(Color("6f9fc4"), dawn),
+		"low": Color("20425a").lerp(Color("252a5c"), clampf(depth, 0, 1)).lerp(Color("4a1f48"), clampf(depth - 1, 0, 1)).lerp(Color("f6c58b"), dawn)})
+	_beam.size = Vector2(w, hy + 60)
+	_beam.visible = on > 0.01 or flare > 0.01
+	_give(_beam, {"size": _beam.size, "lamp": lamp, "angle": fmod(t * 0.5, TAU), "t": t, "on": on, "flare": flare})
+	_shore.size = size
+	var now := [size, horizon, light, dawn]
+	if now != _drawn:
+		_drawn = now
+		_shore.queue_redraw()
+
+
+func _foot() -> Vector2:
+	return Vector2(size.x * 0.84, size.y * horizon + 16)
+
+
+func _tall() -> float:
+	return clampf(size.y * horizon * 0.44, 130, 260)
+
+
+func _lamp() -> Vector2:
+	return _foot() + Vector2(0, -_tall())
+
+
+## A filled shape whose edge is softened by a fine line of the same colour.
+func _soft(p: PackedVector2Array, color: Color) -> void:
+	_shore.draw_colored_polygon(p, color)
+	var line := p.duplicate()
+	line.append(p[0])
+	_shore.draw_polyline(line, color, 1.2, true)
+
+
+func _draw_shore() -> void:
+	var base := _foot()
+	var h := _tall()
+	var lamp := _lamp()
+	var on := light * (1 - dawn * 0.8)
 	var rock := Color("0c1520").lerp(Color("4a5560"), dawn)
-	draw_colored_polygon(PackedVector2Array([base + Vector2(-120, 40), base + Vector2(-70, 2), base + Vector2(-34, -14), base + Vector2(38, -16), base + Vector2(90, -2), base + Vector2(200, 40)]), rock)
+	_soft(PackedVector2Array([base + Vector2(-120, 40), base + Vector2(-70, 2), base + Vector2(-34, -14), base + Vector2(38, -16), base + Vector2(90, -2), base + Vector2(200, 40)]), rock)
 	var wall := Color("c9bfae").lerp(Palette.PAPER, dawn).darkened(0.32 * (1 - dawn))
+	var red := Color("8e3a2c").darkened(0.25 * (1 - dawn))
 	var tw := h * 0.105
-	draw_colored_polygon(PackedVector2Array([base + Vector2(-tw * 1.5, -12), base + Vector2(-tw, -h + 26), base + Vector2(tw, -h + 26), base + Vector2(tw * 1.5, -12)]), wall)
+	_soft(PackedVector2Array([base + Vector2(-tw * 1.5, -12), base + Vector2(-tw, -h + 26), base + Vector2(tw, -h + 26), base + Vector2(tw * 1.5, -12)]), wall)
 	for k in 2:
 		var y0 := lerpf(-12, -h + 26, 0.22 + k * 0.38)
 		var y1 := lerpf(-12, -h + 26, 0.40 + k * 0.38)
 		var w0 := lerpf(tw * 1.5, tw, 0.22 + k * 0.38)
 		var w1 := lerpf(tw * 1.5, tw, 0.40 + k * 0.38)
-		draw_colored_polygon(PackedVector2Array([base + Vector2(-w0, y0), base + Vector2(-w1, y1), base + Vector2(w1, y1), base + Vector2(w0, y0)]), Color("8e3a2c").darkened(0.25 * (1 - dawn)))
-	draw_rect(Rect2(lamp + Vector2(-tw * 1.35, 20), Vector2(tw * 2.7, 7)), rock)
-	draw_rect(Rect2(lamp + Vector2(-tw * 0.75, -13), Vector2(tw * 1.5, 33)), Color("ffe08a").lerp(Color("28323c"), 1 - on))
-	draw_colored_polygon(PackedVector2Array([lamp + Vector2(-tw * 1.1, -13), lamp + Vector2(0, -13 - tw * 1.2), lamp + Vector2(tw * 1.1, -13)]), Color("8e3a2c").darkened(0.25 * (1 - dawn)))
-
-
-func _wave(y: float, amp: float, speed: float, length: float, color: Color, bottom: float) -> void:
-	var p := PackedVector2Array()
-	var steps := maxi(56, int(size.x / 13))
-	for i in steps + 1:
-		var x := size.x * i / steps
-		p.append(Vector2(x, y + sin(x / length * TAU + t * speed) * amp + sin(x / length * 2.3 * TAU - t * speed * 1.4) * amp * 0.35))
-	var line := p.duplicate()
-	p.append(Vector2(size.x, bottom))
-	p.append(Vector2(0, bottom))
-	draw_colored_polygon(p, color)
-	draw_polyline(line, Color(Palette.FOAM, 0.28), 2.5, true)
+		_soft(PackedVector2Array([base + Vector2(-w0, y0), base + Vector2(-w1, y1), base + Vector2(w1, y1), base + Vector2(w0, y0)]), red)
+	# The side away from the moon lies in shade
+	var shade := Color(Color("0c1520"), 0.34 * (1 - dawn * 0.6))
+	var none := Color(shade, 0)
+	_shore.draw_polygon(PackedVector2Array([base + Vector2(-tw * 0.3, -12), base + Vector2(-tw * 0.2, -h + 26), base + Vector2(tw, -h + 26), base + Vector2(tw * 1.5, -12)]), PackedColorArray([none, none, shade, shade]))
+	_soft(PackedVector2Array([lamp + Vector2(-tw * 1.35, 20), lamp + Vector2(tw * 1.35, 20), lamp + Vector2(tw * 1.35, 27), lamp + Vector2(-tw * 1.35, 27)]), rock)
+	_shore.draw_rect(Rect2(lamp + Vector2(-tw * 0.75, -13), Vector2(tw * 1.5, 33)), Color("ffe08a").lerp(Color("28323c"), 1 - on))
+	_soft(PackedVector2Array([lamp + Vector2(-tw * 1.1, -13), lamp + Vector2(0, -13 - tw * 1.2), lamp + Vector2(tw * 1.1, -13)]), red)

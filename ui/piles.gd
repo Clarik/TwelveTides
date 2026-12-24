@@ -60,8 +60,7 @@ func _draw() -> void:
 	_pile(deck_at(), deck, -1, "Deck %d" % deck, Palette.DANGER.lightened(0.2) if deck == 0 else Palette.FOAM)
 	_pile(discard_at(), discard, top, "Discard %d" % discard, Palette.FOAM)
 	for i in played.size():
-		draw_set_transform(chip_at(i, played.size()) - MINI / 2)
-		CardView.draw_card(self, _font, played[i], MINI, true)
+		CardView.draw_card(self, _font, played[i], MINI, true, chip_at(i, played.size()) - MINI / 2)
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -71,13 +70,12 @@ func _pile(at: Vector2, n: int, face: int, title: String, color: Color) -> void:
 		draw_style_box(Palette.box(Color(Palette.NIGHT, 0.5), 8, 2, Color(Palette.MUTED, 0.6)), Rect2(at - MINI / 2, MINI))
 	var layers := mini(3, ceili(n / 12.0))
 	for k in layers:
-		draw_set_transform(at - MINI / 2 + Vector2(0, -k * 4))
-		if face >= 0 and k == layers - 1:
-			CardView.draw_card(self, _font, face, MINI, true)
-		elif face >= 0:
-			draw_style_box(Palette.box(Palette.PAPER_SHADE, 5), Rect2(Vector2.ZERO, MINI))
+		var corner := at - MINI / 2 + Vector2(0, -k * 4)
+		if face >= 0 and k < layers - 1:
+			draw_set_transform(Vector2.ZERO)
+			draw_style_box(Palette.box(Palette.PAPER_SHADE, 5), Rect2(corner, MINI))
 		else:
-			CardView.draw_card(self, _font, 0, MINI, false)
+			CardView.draw_card(self, _font, maxi(0, face), MINI, face >= 0, corner)
 	draw_set_transform(Vector2.ZERO)
 	var w := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 25).x
 	draw_string(_font, Vector2(clampf(at.x - w / 2, 0, size.x - w), MINI.y + 30), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 25, color)

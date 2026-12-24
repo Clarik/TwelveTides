@@ -50,15 +50,43 @@ func _initialize() -> void:
 		main._help()
 		await wait(0.4)
 		await shot("help")
+		var scroll: ScrollContainer = main.panels.back().find_children("*", "ScrollContainer", true, false)[0]
+		for i in 2:
+			scroll.scroll_vertical += int(scroll.size.y * 0.9)
+			await wait(0.1)
+			await shot("help-%d" % (i + 1))
 		main.close_panel()
+	if want_part("beasts"):   # face cards everywhere a card can lie
+		var g := await position(9, [c(0, 7), 128 + 1, 128 + 7, 128 + 10])
+		g.in_play.assign([c(1, 3), 128 + 2, 128 + 5, c(3, 3)])
+		g.discard.append(128 + 0)
+		main.table.piles.played = g.in_play.duplicate()
+		main.table._count_piles()
+		await wait(0.3)
+		await shot("beasts")
+	if want_part("look"):
+		await position(9, [c(0, 7), c(1, 4), c(2, 9), 128 + 3])
+		for which in ["deck", "discard"]:
+			main._look(which)
+			await wait(0.5)
+			await shot(which)
+			main.close_panel()
+			await wait(0.3)
+		main._to_menu()
+		await wait(0.25)
+		await shot("tide-0")
+		await wait(0.5)
+		await shot("tide-1")
+		await wait(1.0)
+		await shot("menu-again")
 	if want_part("play"):
-		await fight(2, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(2, 3), c(1, 1), c(3, 10)], [c(2, 9)], "spades", [0.30, 0.55, 0.95, 1.15])
-		await fight(4, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(1, 3), c(1, 1), 128 + 1], [c(0, 7)], "clubs", [0.25, 0.62, 0.80, 0.95])
+		await fight(2, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(2, 3), c(1, 1), c(3, 10)], [c(2, 9)], "spades", [0.30, 0.62, 0.95, 1.32])
+		await fight(4, [c(0, 7), c(1, 4), c(2, 9), c(3, 5), c(0, 3), c(1, 3), c(1, 1), 128 + 1], [c(0, 7)], "clubs", [0.62, 0.74, 0.86, 1.0])
 	if want_part("strike"):
 		await strike()
 	if want_part("draw"):
-		await fight(9, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(3, 1), c(2, 10)], "immune", [0.5, 1.0])
-		await fight(8, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(1, 9)], "diamonds", [0.55, 0.95, 1.3])
+		await fight(9, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(3, 1), c(2, 10)], "immune", [0.6, 1.1])
+		await fight(8, [c(1, 9), c(0, 10), c(2, 10), c(3, 1)], [c(1, 9)], "diamonds", [0.75, 1.0, 1.25])
 	if want_part("joker"):
 		await position(6, [c(0, 7), c(1, 4), c(2, 9), 128 + 3])
 		main.table._on_joker()
@@ -153,8 +181,8 @@ func strike() -> void:
 	await wait(0.2)
 	await shot("strike-0")
 	main.table._on_act()
-	for i in 6:
-		await wait([0.42, 0.14, 0.05, 0.06, 0.12, 0.2][i])
+	for i in 7:   # the claws land 0.74 seconds in
+		await wait([0.45, 0.25, 0.09, 0.06, 0.08, 0.12, 0.3][i])
 		await shot("strike-%d" % (i + 1))
 
 
@@ -169,9 +197,11 @@ func finish(win: bool) -> void:
 	main.table._on_card(g.hand[0])
 	main.table._on_act()
 	if win:
-		await wait(1.35)
-		await shot("tame")
-		await wait(1.6)
+		await wait(1.15)
+		for i in 5:
+			await wait(0.28)
+			await shot("tame-%d" % i)
+		await wait(2.0)
 		await shot("dawn")
 	while main.panels.is_empty():
 		await process_frame

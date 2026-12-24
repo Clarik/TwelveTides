@@ -52,6 +52,11 @@ func _initialize() -> void:
 	store.voyages = [0, 0, 0]
 	store.best = [-1, -1, -1]
 	store.by_number = false
+	for script in ["main", "table"]:   # don't sit waiting for a screen that can't start
+		if not (load("res://ui/%s.gd" % script) as GDScript).can_instantiate():
+			print("FAIL ui/%s.gd doesn't compile" % script)
+			quit(1)
+			return
 	main = load("res://ui/main.tscn").instantiate()
 	screen.add_child(main)
 	main.on_phone = want.y > want.x
@@ -241,7 +246,8 @@ func check_table() -> void:
 			continue
 		var r: Rect2 = t.views[c].get_global_rect()
 		ok(r.position.x >= 0 and r.end.x <= main.size.x and r.position.y >= top - 1 and r.end.y <= bottom + 1, "%s is out of place: %s, between %d and %d" % [Cards.label(c), r, top, bottom])
-		ok(t.views[c].face_up and is_equal_approx(t.views[c].scale.x, 1), "%s is face up, full size" % Cards.label(c))
+		var lifted := 0.4 if t.views[c]._hover else 0.0   # the mouse is resting on it
+		ok(t.views[c].face_up and is_equal_approx(t.views[c].scale.x, 1 + 0.045 * lifted) and absf(t.views[c].rotation) < 0.005, "%s is face up, straight, full size (%s, turned %s, up %s, hover %s)" % [Cards.label(c), t.views[c].scale, t.views[c].rotation, t.views[c].face_up, t.views[c]._hover])
 		for other in rects:
 			ok(not r.grow(-1).intersects(other), "%s overlaps another card" % Cards.label(c))
 		rects.append(r)
@@ -261,6 +267,8 @@ func check_table() -> void:
 	ok(on_table == in_play, "cards on the table %s, really %s" % [on_table, in_play])
 	ok(t.beast.id == g.beast() and t.beast.visible, "the right beast is up")
 	ok(t.cards_layer.get_child_count() == g.hand.size(), "no stray cards (%d)" % t.cards_layer.get_child_count())
+	for layer: Control in [t.fx, t.fx._light, t.back._shore, t.back._sky, t.back._beam, t.front._sea]:
+		ok(layer.size.x >= t.size.x and layer.size.y > 60, "a layer of %s is only %s, so it can vanish at the edge" % [layer.get_parent().name, layer.size])
 	ok(t.space.size.y > 200, "room for the beast (%d)" % t.space.size.y)
 	check_fits(t.get_node("Safe"), "table")
 
@@ -465,7 +473,7 @@ func resize_and_back(moving: bool) -> void:
 	for other in [Vector2i(1920, 950), Vector2i(1000, 1000), Vector2i(720, 1280), shape]:
 		if moving and not main.table.g.is_over() and main.table.g.phase == Game.Phase.PLAY:
 			main.table.busy = true
-			main.table.beast.hit(0.2, 0.3)
+			main.table.beast.hit(0.2)
 			screen.size = Layout.laid_out(other)
 			await wait(0.4)
 			main.table.busy = false

@@ -9,18 +9,29 @@ const Palette := preload("res://ui/palette.gd")
 const Look := preload("res://ui/theme.gd")
 const Icon := preload("res://ui/icon.gd")
 const CardRow := preload("res://ui/card_row.gd")
+const Track := preload("res://ui/track.gd")
 const Layout := preload("res://ui/layout.gd")
 const TableScene := preload("res://ui/table.tscn")
 
 var on_phone := OS.has_feature("mobile")
 var table: Control
 var panels: Array[Control] = []
+var _time := 0.0
 
 @onready var menu: Control = $Menu
 @onready var back: Control = $Back
 @onready var continue_button: Button = %Continue
 @onready var new_button: Button = %New
+@onready var beast: Node2D = $Back/Beast
+@onready var sea: Control = $Back/Sea
 @onready var veil: ColorRect = $Veil
+
+## How far the water covers the screen: 0 not at all, 1 completely.
+var _level := 0.0:
+	set(v):
+		_level = v
+		veil.visible = v > 0
+		(veil.material as ShaderMaterial).set_shader_parameter("level", v)
 
 
 func _ready() -> void:
@@ -29,19 +40,39 @@ func _ready() -> void:
 	_wire(new_button, _choose_level)
 	_wire(%Help, _help)
 	_wire(%Settings, _settings)
+	for b: Button in %Buttons.get_children():
+		Look.lively(b)
 	_show_menu()
 	get_window().size_changed.connect(_rescale)
 	resized.connect(_fit)
 	_rescale()
 	_fit()
-	# The title rises out of the dark, then the buttons follow.
-	veil.color.a = 1
-	create_tween().tween_property(veil, "color:a", 0.0, 0.9)
-	var delay := 0.35
-	for b: Control in %Buttons.get_children():
-		b.modulate.a = 0
-		create_tween().tween_property(b, "modulate:a", 1.0, 0.4).set_delay(delay)
-		delay += 0.09
+	# The water drains away, the title rises, and the buttons follow.
+	_level = 1
+	create_tween().tween_property(self, "_level", 0.0, 1.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_appear(%Title, 0.35, 0.8)
+	var delay := 0.55
+	for c: Control in %Buttons.get_children():
+		_appear(c, delay, 0.45)
+		delay += 0.08
+
+
+## Fades in while rising into place.
+func _appear(c: Control, delay: float, sec: float) -> void:
+	c.offset_transform_enabled = true
+	c.offset_transform_position = Vector2(0, 30)
+	c.modulate.a = 0
+	var tw := c.create_tween().set_parallel()
+	tw.tween_property(c, "modulate:a", 1.0, sec).set_delay(delay).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(c, "offset_transform_position", Vector2.ZERO, sec * 1.2).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _process(delta: float) -> void:
+	if veil.visible:
+		_time += delta
+		var m := veil.material as ShaderMaterial
+		m.set_shader_parameter("t", _time)
+		m.set_shader_parameter("size", veil.size)
 
 
 func _wire(b: Button, what: Callable) -> void:
@@ -76,6 +107,12 @@ func _fit() -> void:
 	$Menu/Safe.add_theme_constant_override("margin_right", int(size.x - left - 560) if wide else 60)
 	$Menu/Safe.add_theme_constant_override("margin_top", int(40 + i.y))
 	$Menu/Safe.add_theme_constant_override("margin_bottom", int(48 + i.w))
+	# Tonight's beast stands in the sea, clear of the title and the buttons.
+	var line: float = size.y * sea.horizon + 6
+	var s := clampf((line - (70.0 if wide else 340.0 + i.y)) / 331, 0.6, 1.45)
+	var at := Vector2(size.x * (0.56 if wide else 0.40), line - 96 * s)
+	beast.place(at, s, get_viewport().get_final_transform().get_scale().x)
+	sea.ripple = Vector3(at.x, 165 * s, 1)
 	if table:
 		table.set_insets(i)
 
@@ -83,7 +120,10 @@ func _fit() -> void:
 func _show_menu() -> void:
 	menu.show()
 	back.show()
+	back.process_mode = Node.PROCESS_MODE_INHERIT
 	var run := Store.load_run()
+	beast.id = run.beast() if run else randi() % 12
+	beast.show()
 	continue_button.visible = run != null
 	if run:
 		continue_button.text = "Continue: tide %d, %s" % [run.tide + 1, Beasts.DIFFICULTY_NAMES[run.difficulty]]
@@ -171,6 +211,7 @@ func _open_table(g: Game, fresh: bool) -> void:
 		table.queue_free()
 	menu.hide()
 	back.hide()
+	back.process_mode = Node.PROCESS_MODE_DISABLED
 	table = TableScene.instantiate()
 	add_child(table)
 	move_child(table, veil.get_index())
@@ -195,14 +236,14 @@ func _to_menu() -> void:
 func _dark(on: bool) -> void:
 	veil.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 	var tw := create_tween()
-	tw.tween_property(veil, "color:a", 1.0 if on else 0.0, 0.28)
+	tw.tween_property(self, "_level", 1.0 if on else 0.0, 0.42 if on else 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	await tw.finished
 
 
 # --- Panels ----------------------------------------------------------------
 
 ## Opens a pop-up and returns the column to fill.
-func open_panel(title: String, closable := true) -> VBoxContainer:
+func open_panel(title: String, closable := true, wide := 660.0) -> VBoxContainer:
 	Engine.time_scale = 1.0   # whatever was being hurried along
 	var shade := ColorRect.new()
 	shade.color = Color(Palette.NIGHT, 0.72)
@@ -215,7 +256,7 @@ func open_panel(title: String, closable := true) -> VBoxContainer:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade.add_child(center)
 	var box := PanelContainer.new()
-	box.custom_minimum_size.x = minf(size.x - 48, 660)
+	box.custom_minimum_size.x = minf(size.x - 48, wide)
 	center.add_child(box)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 18)
@@ -227,8 +268,15 @@ func open_panel(title: String, closable := true) -> VBoxContainer:
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(t)
 	panels.append(shade)
+	shade.set_meta("box", box)
+	box.offset_transform_enabled = true
+	box.offset_transform_scale = Vector2.ONE * 0.94
+	box.offset_transform_position = Vector2(0, 34)
 	shade.modulate.a = 0
-	create_tween().tween_property(shade, "modulate:a", 1.0, 0.16)
+	var tw := shade.create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(shade, "modulate:a", 1.0, 0.18)
+	tw.tween_property(box, "offset_transform_scale", Vector2.ONE, 0.30)
+	tw.tween_property(box, "offset_transform_position", Vector2.ZERO, 0.30)
 	if closable:
 		shade.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and e.pressed and panels.back() == shade:
@@ -251,13 +299,20 @@ func _guard(shade: Control) -> void:
 
 
 func close_panel() -> void:
-	if not panels.is_empty():
-		(panels.pop_back() as Control).queue_free()
+	if panels.is_empty():
+		return
+	var shade: Control = panels.pop_back()
+	shade.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	var tw := shade.create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(shade, "modulate:a", 0.0, 0.13)
+	tw.tween_property(shade.get_meta("box"), "offset_transform_scale", Vector2.ONE * 0.97, 0.13)
+	tw.chain().tween_callback(shade.queue_free)
 
 
+## All at once, while the screen is covered.
 func _drop_panels() -> void:
 	while not panels.is_empty():
-		close_panel()
+		(panels.pop_back() as Control).queue_free()
 
 
 func _button(col: Container, text: String, what: Callable, main := false) -> Button:
@@ -268,6 +323,7 @@ func _button(col: Container, text: String, what: Callable, main := false) -> But
 	if main:
 		b.theme_type_variation = &"MainButton"
 	_wire(b, what)
+	Look.lively(b)
 	col.add_child(b)
 	return b
 
@@ -284,8 +340,9 @@ func _text(col: Container, text: String, strong := false, fs := 28) -> Label:
 	return l
 
 
-func _center(l: Label) -> void:
+func _center(l: Label) -> Label:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
 
 
 func _choose_level() -> void:
@@ -296,7 +353,17 @@ func _choose_level() -> void:
 	for level in 3:
 		var n := level
 		_button(col, "%s: %s" % [Beasts.DIFFICULTY_NAMES[level], about[level]], func() -> void: _start(n), level == Store.last_level)
+		if Store.voyages[level] > 0:
+			_center(_text(col, _record(level), false, 24))
 	_center(_text(col, "A joker swaps your whole hand for 8 new cards.", false, 26))
+
+
+func _record(level: int) -> String:
+	var n: int = Store.voyages[level]
+	var line := "%d of %d %s won" % [Store.wins[level], n, "voyage" if n == 1 else "voyages"]
+	if Store.wins[level] == 0 and Store.best[level] >= 0:
+		line += ". Best: %d of 12 beasts" % Store.best[level]
+	return line
 
 
 func _pause() -> void:
@@ -385,11 +452,12 @@ func _toggle(col: Container, title: String, value: bool, changed: Callable) -> v
 		Sound.play("tap")
 		changed.call(on)
 		Store.save_settings())
+	Look.lively(b)
 	col.add_child(b)
 
 
 func _help() -> void:
-	var outer := open_panel("How to play")
+	var outer := open_panel("How to play", true, 900)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size.y = minf(size.y - 420, 900)
@@ -398,7 +466,7 @@ func _help() -> void:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 16)
 	scroll.add_child(col)
-	_text(col, "You play with a normal deck of cards. The jacks, queens and kings are twelve beasts that rise from the sea, one at a time: first the jacks, then the queens, then the kings. Beat them all before you run out of cards. Your hand is both your weapon and your shield.")
+	_text(col, "You play with a normal deck of cards. The face cards are twelve beasts that rise from the sea, one at a time: first the jacks, then the queens, then the kings. Beat them all. Your hand is both your weapon and your shield.")
 	_text(col, "Your turn", true, 34)
 	_text(col, "Attack with a card. Its number is the damage, and its suit adds a power worth the same number. An ace counts as 1.")
 	var powers := ["Clubs: the damage counts twice.", "Diamonds: draw that many cards, up to 8 in hand.",
@@ -412,16 +480,34 @@ func _help() -> void:
 	_text(col, "Its turn", true, 34)
 	_text(col, "If the beast is still up, it strikes. Discard cards that add up to its strike or more. If you can't, the light goes out and the voyage ends.")
 	_text(col, "Playing cards together", true, 34)
-	_text(col, "Play cards with the same number if they add up to 10 or less, like 3, 3 and 3. Or play an ace with any one other card. The numbers are added, and every suit uses the total.")
+	_example(col, [Cards.crew(0, 3), Cards.crew(1, 3), Cards.crew(3, 3)], "Cards with the same number, if they add up to 10 or less.")
+	_example(col, [Cards.crew(2, 1), Cards.crew(3, 7)], "Or an ace with any one other card.")
+	_text(col, "The numbers are added, and every suit uses the total.")
 	_text(col, "Immunity", true, 34)
 	_text(col, "Each beast ignores the power of its own suit. Those cards are crossed out. They still do their plain damage.")
 	_text(col, "Beaten beasts", true, 34)
-	_text(col, "Bring a beast to exactly 0 and it goes on top of your deck. Go past 0 and it goes to the discard pile. Once drawn, it fights for you: a jack is worth 10, a queen 15 and a king 20. Cards you played stay on the table until the beast is beaten, then they are discarded.")
+	_example(col, [Cards.TAMED_BASE, Cards.TAMED_BASE + 7, Cards.TAMED_BASE + 8], "Draw a beast you have beaten and it fights for you: a jack is worth 10, a queen 15 and a king 20.")
+	_text(col, "Bring a beast to exactly 0 and it goes on top of your deck. Go past 0 and it goes to the discard pile. Cards you played stay on the table until the beast is beaten, then they are discarded.")
 	_text(col, "Jokers", true, 34)
 	_text(col, "A joker discards your hand and draws 8 new cards. Use it before you attack or before you take a strike.")
 	_text(col, "Good to know", true, 34)
 	_text(col, "The deck is never reshuffled on its own, so save some diamonds and hearts. If you have no cards to play and no jokers, the voyage ends.")
+	_text(col, "%s the deck or the discard pile to look through it. %s anywhere during an animation to speed it up." % (["Tap", "Tap"] if on_phone else ["Click", "Click"]))
+	if not on_phone:
+		_text(col, "Keys", true, 34)
+		_text(col, "1 to 8: choose a card\nEnter or Space: attack, discard, or speed up\nJ: joker\nS: sort your hand\nEsc: pause")
 	_button(outer, "Got it", close_panel, true)
+
+
+## A few cards with a line about them.
+func _example(col: Container, cards: Array[int], text: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	var shown := CardRow.new(cards, true)
+	shown.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(shown)
+	_text(row, text).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.add_child(row)
 
 
 func _result(g: Game) -> void:
@@ -434,8 +520,13 @@ func _result(g: Game) -> void:
 		line = "All twelve beasts beaten on %s.\n%s light: %s." % [level, medal, ["no jokers used", "one joker used", "two jokers used"][g.jokers_used]]
 	else:
 		line = "%s ended your voyage at tide %d of 12, on %s." % [Beasts.NAMES[g.beast()], g.tide + 1, level]
+	var trail := Track.new()
+	trail.show_game(g)
+	col.add_child(trail)
 	_center(_text(col, line, false, 30))
-	_center(_text(col, "Turns taken: %d\nExact finishes: %d\nWins on %s: %d of %d" % [g.turns_total, g.clean_total, level, Store.wins[g.difficulty], Store.voyages[g.difficulty]]))
+	if Store.new_best and not won:
+		_center(_text(col, "Your best yet on %s!" % level, true, 30)).add_theme_color_override("font_color", Palette.GOLD)
+	_center(_text(col, "Turns taken: %d\nExact finishes: %d\n%s: %s" % [g.turns_total, g.clean_total, level, _record(g.difficulty)]))
 	var lvl := g.difficulty
 	_button(col, "Sail again", func() -> void: _start(lvl), true)
 	_button(col, "Main menu", _to_menu)

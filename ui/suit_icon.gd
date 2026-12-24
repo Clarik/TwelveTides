@@ -10,7 +10,11 @@ static var _shapes: Array[PackedVector2Array] = []
 static func draw(ci: CanvasItem, suit: int, at: Vector2, s: float, color: Color) -> void:
 	if _shapes.is_empty():
 		_shapes = [_clubs(), _diamonds(), _spades(), _hearts(), _joker()]
-	ci.draw_colored_polygon(Transform2D(0, Vector2.ONE * s / 2.0, 0, at) * _shapes[suit], color)
+	var shape := Transform2D(0, Vector2.ONE * s / 2.0, 0, at) * _shapes[suit]
+	ci.draw_colored_polygon(shape, color)
+	if color.a > 0.99:  # a fine line of the same colour smooths the edge
+		shape.append(shape[0])
+		ci.draw_polyline(shape, color, 0.8, true)
 
 
 # --- Outlines, from -1 to 1 -------------------------------------------------

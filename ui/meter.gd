@@ -25,13 +25,24 @@ var bump := 0.0:
 ## What the chosen cards would leave, or -1 when nothing is chosen.
 var next_health := -1
 var next_strike := -1
+var _aim := 0.0    # the gold line, gliding to next_health
 var _font: Font = preload("res://assets/fonts/IBMPlexSans-Medium.ttf")
 
 
 func promise(health_after: int, strike_after: int) -> void:
+	if next_health < 0:
+		_aim = health
 	next_health = health_after
 	next_strike = strike_after
 	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if next_health >= 0 and not is_equal_approx(_aim, next_health):
+		_aim = lerpf(_aim, next_health, 1 - exp(-delta * 16))
+		if absf(_aim - next_health) < 0.02:
+			_aim = next_health
+		queue_redraw()
 
 
 func _draw() -> void:
@@ -42,8 +53,8 @@ func _draw() -> void:
 	_fill(inner, trail, Color(Palette.PAPER, 0.55))
 	if next_health >= 0:
 		_fill(inner, health, Color("74302c"))
-		_fill(inner, next_health, Color("c9493a"))
-		var x := inner.position.x + inner.size.x * clampf(float(next_health) / full, 0, 1)
+		_fill(inner, _aim, Color("c9493a"))
+		var x := inner.position.x + inner.size.x * clampf(_aim / full, 0, 1)
 		if next_health > 0:
 			draw_rect(Rect2(x - 2, inner.position.y, 4, inner.size.y), Palette.GOLD)
 		_text("Health %d → %d of %d" % [roundi(health), next_health, full], bar.get_center(), 30, Palette.PAPER)
@@ -52,7 +63,8 @@ func _draw() -> void:
 		_text("Health %d of %d" % [roundi(health), full], bar.get_center(), 30, Palette.PAPER)
 	var box := Rect2(size.x - 164, 0, 164, h)
 	var shown := next_strike if next_strike >= 0 else strike
-	var c := Palette.DANGER.lerp(Palette.ACCENT[2], 1.0 - float(shown) / full_strike)
+	var left := float(shown) / full_strike
+	var c: Color = Palette.DANGER if left > 0.67 else (Palette.GOLD if left > 0.34 else Palette.ACCENT[2])
 	draw_style_box(Palette.box(Color(Palette.NIGHT, 0.85).lerp(c, bump * 0.6), 14, 2, c), box)
 	if next_strike >= 0 and next_strike != strike:
 		_text("%d → %d" % [strike, next_strike], box.get_center(), 32, c.lightened(0.15))

@@ -15,6 +15,7 @@ const Palette := preload("res://ui/palette.gd")
 const CardView := preload("res://ui/card_view.gd")
 const Icon := preload("res://ui/icon.gd")
 const Layout := preload("res://ui/layout.gd")
+const Look := preload("res://ui/theme.gd")
 
 const EDGE := 40.0   # how far the scenery reaches past the screen, for shaking
 const HURRY := 4.0   # how fast things go after a tap during an animation
@@ -25,13 +26,18 @@ var chosen: Array[int] = []
 var busy := false
 var views := {}      # card -> CardView
 var card_size := Vector2(160, 148)
-var _shake := 0.0
+var _sway := Vector2.ZERO     # how far a blow has moved the view, and how fast
+var _sway_v := Vector2.ZERO
+var _zoom := 0.0              # how far the view has pushed in, and where to
+var _zoom_to := 0.0
+var _said := ""
 var _sure := 0.0     # seconds left to confirm the joker
 var _deaf := 0.0     # seconds until the main button listens again
 var _insets := Vector4.ZERO
 var _settle := 0     # frames until the containers have caught up with a new size
 var _stale := false  # the size changed during an animation
 
+@onready var world: Control = $World
 @onready var back: Control = $World/Back
 @onready var front: Control = $World/Front
 @onready var beast: Node2D = $World/Beast
@@ -65,6 +71,10 @@ func _ready() -> void:
 	# A button that is switched off still notices a tap meant to hurry things along.
 	for b: Button in [act, joker]:
 		b.gui_input.connect(_gui_input)
+	for b: Button in [act, joker, %Pause, %Sort]:
+		Look.lively(b)
+	for l: Control in [name_label, immune_row]:
+		l.offset_transform_enabled = true
 	resized.connect(_on_resized)
 
 
@@ -73,8 +83,7 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	_shake = maxf(0, _shake - delta * 60)
-	position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake
+	_move_view(delta)
 	if _settle > 0:
 		_settle -= 1
 		if _settle == 0:
@@ -86,6 +95,27 @@ func _process(delta: float) -> void:
 		_sure -= delta
 		if _sure <= 0:
 			_refresh()
+
+
+## A blow never moves the view outright. It gives it speed, and springs bring it
+## back, so it swings smoothly. The scenery moves more than the cards and buttons.
+func _move_view(delta: float) -> void:
+	var steps := clampi(ceili(delta * 240), 1, 32)
+	var dt := delta / steps
+	for i in steps:
+		_sway_v += (_sway * Vector2(-1150, -1600) - _sway_v * 9.5) * dt
+		_sway += _sway_v * dt
+	position = _sway * 0.3
+	world.position = _sway * 0.7
+	_zoom_to *= exp(-5.0 * delta)
+	_zoom = lerpf(_zoom, _zoom_to, 1 - exp(-10.0 * delta))
+	world.pivot_offset = beast.home
+	world.scale = Vector2.ONE * (1 + _zoom)
+
+
+func _blow(power: float) -> void:
+	_sway_v += Vector2([-1.0, 1.0].pick_random() * 0.6, 1).normalized() * (120 + 640 * power)
+	_zoom_to = maxf(_zoom_to, 0.012 + 0.03 * power)
 
 
 func set_insets(i: Vector4) -> void:
@@ -131,9 +161,11 @@ func begin(game: Game, fresh: bool) -> void:
 		piles.queue_redraw()
 		for c in g.hand:
 			_add_view(c, hand_area.get_global_rect().get_center() - global_position)
-		_arrange(0.35)
+		_arrange()
 		Sound.play("deal")
-		await beast.rise(_d(0.9)).finished
+		beast.rise(_d(0.9))
+		_ripple(1, 0.9)
+		await _wait(0.9)
 		busy = false
 		_after()
 
@@ -168,14 +200,15 @@ func _relayout() -> void:
 		b.horizon = (line + EDGE) / (size.y + EDGE * 2)
 	# The moon hangs just below the health bar on any screen
 	back.moon.y = (r.position.y + EDGE + 62) / (line + EDGE)
-	beast.place(Vector2(size.x / 2, line - 96 * s), s)
+	beast.place(Vector2(size.x / 2, line - 96 * s), s, get_viewport().get_final_transform().get_scale().x)
+	front.ripple = Vector3(size.x / 2 + EDGE, 165 * s, front.ripple.z)
 	if _wide():
 		card_size = Vector2(minf(168, (hand_area.size.x - 70) / 8), hand_area.size.y)
 	else:
 		card_size = Vector2(minf(168, (hand_area.size.x - 30) / 4), (hand_area.size.y - 14) / 2)
 	for c: int in views:
 		views[c].setup(c, card_size)
-	_arrange(0)
+	_arrange(true)
 	piles.queue_redraw()
 	if g.phase == Game.Phase.STRIKE and not busy:
 		beast.threaten(_d(0.2))
@@ -195,29 +228,19 @@ func _slot(i: int, n: int) -> Vector2:
 	return _at(hand_area, Vector2(x, y))
 
 
-## Slides every card in hand to its place.
-func _arrange(sec: float) -> void:
+## Sends every card in hand to its place.
+func _arrange(now := false) -> void:
 	var h := _sorted_hand()
 	for i in h.size():
 		if not views.has(h[i]):
 			continue
 		var v: Control = views[h[i]]
 		var to := _slot(i, h.size()) + Vector2(0, -12 if chosen.has(h[i]) else 0)
-		if sec <= 0:
-			if v.has_meta("tw") and v.get_meta("tw") != null:
-				(v.get_meta("tw") as Tween).kill()
-			v.position = to
+		if now:
+			v.jump(to)
 		else:
-			_card_tween(v).tween_property(v, "position", to, _d(sec)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-
-
-## One tween per card at a time, so moves never fight each other.
-func _card_tween(v: Control) -> Tween:
-	if v.has_meta("tw") and v.get_meta("tw") != null and (v.get_meta("tw") as Tween).is_valid():
-		(v.get_meta("tw") as Tween).kill()
-	var tw := create_tween()
-	v.set_meta("tw", tw)
-	return tw
+			v.haste = 17 * _pace()
+			v.glide(to)
 
 
 func _add_view(c: int, at: Vector2) -> Control:
@@ -257,7 +280,8 @@ func _refresh() -> void:
 	for c: int in views:
 		var v: Control = views[c]
 		v.chosen = chosen.has(c)
-		v.blocked = g.phase == Game.Phase.PLAY and Cards.suit_of(c) == g.beast_suit()
+		if not busy:   # the crosses wait until the beast has had its turn
+			v.blocked = g.phase == Game.Phase.PLAY and Cards.suit_of(c) == g.beast_suit()
 		v.faded = false
 		if g.phase == Game.Phase.PLAY and not chosen.is_empty() and not chosen.has(c):
 			var with := chosen.duplicate()
@@ -301,6 +325,9 @@ func _refresh() -> void:
 		else:
 			hint.text = "It strikes for %d.\nYou've covered it with %d to spare." % [need, have - need]
 	act.theme_type_variation = &"MainButton" if solid else &""
+	if hint.text != _said:
+		_said = hint.text
+		create_tween().tween_property(hint, "modulate:a", 1.0, 0.16).from(0.25)
 	hint.add_theme_color_override("font_color", Palette.DANGER.lightened(0.25) if warn else Palette.PAPER)
 
 
@@ -411,7 +438,7 @@ func _on_sort() -> void:
 	Sound.play("deal")
 	Store.by_number = not Store.by_number
 	Store.save_settings()
-	_arrange(0.25)
+	_arrange()
 
 
 func _on_card(c: int) -> void:
@@ -434,7 +461,7 @@ func _on_card(c: int) -> void:
 			chosen = [c]
 	else:
 		chosen.append(c)
-	_arrange(0.12)
+	_arrange()
 	_refresh()
 
 
@@ -446,7 +473,7 @@ func _on_act() -> void:
 		chosen = Advice.cheapest_cover(g)
 		_deaf = PAUSE   # so a double tap doesn't also discard them
 		Sound.play("deal")
-		_arrange(0.12)
+		_arrange()
 		_refresh()
 		return
 	var cards := chosen.duplicate()
@@ -525,6 +552,19 @@ func _after() -> void:
 var _attack: Array = []   # views of the cards being played
 
 
+func _ripple(strength: float, sec: float) -> void:
+	create_tween().tween_property(front, "ripple:z", strength, _d(sec)).set_trans(Tween.TRANS_SINE)
+
+
+func _waterline() -> Vector2:
+	return beast.home + Vector2(0, 100 * beast.size_scale)
+
+
+## Over the beast, but low enough that what rises from here stays off the bars.
+func _above(up: float) -> Vector2:
+	return Vector2(beast.home.x, maxf(beast.home.y - up * beast.size_scale, _at(space, Vector2.ZERO).y + 128))
+
+
 func _ev_play(e: Dictionary) -> void:
 	_attack = []
 	var n: int = e.cards.size()
@@ -541,145 +581,146 @@ func _ev_play(e: Dictionary) -> void:
 		v.z_index = 5
 		v.chosen = false
 		v.faded = false
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var to := Vector2(size.x / 2 + (i - (n - 1) / 2.0) * card_size.x * grow * 0.74, y) - card_size / 2
-		var tw := _card_tween(v).set_parallel()
-		tw.tween_property(v, "position", to, _d(0.3)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(v, "rotation", (i - (n - 1) / 2.0) * 0.09, _d(0.3))
-		tw.tween_property(v, "scale", Vector2.ONE * grow, _d(0.3))
-	_arrange(0.3)
-	await _wait(0.36)
+		var side := i - (n - 1) / 2.0
+		var to := Vector2(size.x / 2 + side * card_size.x * grow * 0.74, y) - card_size / 2
+		v.fly(to, _d(0.36), Vector2((v.position.x - to.x) * 0.25, -30), grow, side * 0.09, false, _d(i * 0.03))
+	_arrange()
+	await _wait(0.40 + 0.03 * n)
 	if e.blocked >= 0:
-		fx.add("immune", 0.8, {"at": beast.home, "suit": e.blocked})
+		fx.add("immune", 0.85, {"at": beast.home, "suit": e.blocked})
 		Sound.play("anchor", 1.6)
-		await _wait(0.55)
+		await _wait(0.6)
 
 
 func _ev_recall(e: Dictionary) -> void:
 	var at: Vector2 = beast.home + Vector2(0, 40)
-	fx.add("rings", 1.0, {"at": at, "color": Palette.SUIT_LIGHT[3], "reach": 260.0, "suit": 3})
-	Sound.play("bell")
-	await _wait(0.3)
 	var from: Vector2 = _at(piles, piles.discard_at())
 	var to: Vector2 = _at(piles, piles.deck_at())
-	for i in mini(e.n, 10):
+	fx.add("rings", 1.1, {"at": at, "color": Palette.ACCENT[3], "reach": 260.0, "suit": 3})
+	Sound.play("bell")
+	await _wait(0.3)
+	fx.motes(from, Vector2(30, 34), to, Palette.ACCENT[3], 12 + e.n * 2, 1.0)
+	var shown := mini(e.n, 10)
+	for i in shown:
 		_ghost(from, to, i * 0.05)
 	piles.discard = maxi(0, piles.discard - e.n)
 	piles.top = e.top
-	await _wait(0.55)
+	await _wait(0.42 + 0.05 * shown)
 	piles.deck += e.n
-	await _wait(0.12)
+	await _wait(0.1)
 
 
 ## A small card flying between piles, face down unless `card` says which it is.
 func _ghost(from: Vector2, to: Vector2, delay: float, card := -1) -> void:
 	var v := CardView.new()
 	v.face_up = card >= 0
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cards_layer.add_child(v)
 	v.setup(maxi(0, card), piles.MINI)
 	v.position = from - piles.MINI / 2
 	v.visible = false
-	var tw := create_tween()
-	tw.tween_interval(_d(delay))
-	tw.tween_callback(v.show)
-	var mid := (from + to) / 2 + Vector2(0, -90)
-	tw.tween_method(func(k: float) -> void:
-		v.position = from.bezier_interpolate(mid, mid, to, k) - piles.MINI / 2
-		v.rotation = k * TAU, 0.0, 1.0, _d(0.42)).set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(v.queue_free)
+	create_tween().tween_callback(v.show).set_delay(_d(delay))
+	var turn := TAU * signf(to.x - from.x)
+	v.fly(to - piles.MINI / 2, _d(0.46), Vector2(0, -190), 1.0, turn, false, _d(delay)).tween_callback(v.queue_free)
 
 
 func _ev_draw(e: Dictionary) -> void:
 	if not _attack.is_empty():
-		fx.add("rays", 0.9, {"at": beast.home + Vector2(0, 40), "color": Palette.ACCENT[1], "reach": 420.0, "suit": 1})
+		fx.add("rays", 1.0, {"at": beast.home + Vector2(0, 40), "color": Palette.ACCENT[1], "reach": 420.0, "suit": 1})
 		Sound.play("lamp")
 		await _wait(0.3)
+		fx.motes(beast.home + Vector2(0, 40), Vector2(60, 60), _at(piles, piles.deck_at()), Palette.ACCENT[1], 14, 0.9)
+		await _wait(0.12)
 	var from: Vector2 = _at(piles, piles.deck_at())
 	var h := _sorted_hand()
-	_arrange(0.25)
+	_arrange()
 	for i in e.cards.size():
 		var c: int = e.cards[i]
 		var v := _add_view(c, from)
 		v.face_up = false
-		v.scale = Vector2.ONE * 0.4
+		v.scale = Vector2.ONE * piles.MINI.x / card_size.x
+		v.rotation = -0.25
+		v.z_index = 2
+		v.haste = 17 * _pace()
 		var to := _slot(h.find(c), h.size())
-		var tw := _card_tween(v)
-		tw.tween_property(v, "position", to, _d(0.32)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(v, "scale", Vector2(0.02, 1), _d(0.18))
-		tw.parallel().tween_callback(func() -> void:
-			v.face_up = true
-			v.queue_redraw()).set_delay(_d(0.18))
-		tw.parallel().tween_property(v, "scale", Vector2.ONE, _d(0.16)).set_delay(_d(0.18))
+		var tw: Tween = v.fly(to, _d(0.42), Vector2(0, -90), 1.0, 0.0, true)
+		tw.tween_callback(func() -> void:
+			v.z_index = 0
+			v.mouse_filter = Control.MOUSE_FILTER_STOP
+			v.glide(to))
 		piles.deck = maxi(0, piles.deck - 1)
 		Sound.play("deal", 1.0 + i * 0.04)
 		await _wait(0.075)
-	await _wait(0.3)
+	await _wait(0.42)
 
 
 func _ev_weaken(e: Dictionary) -> void:
-	fx.add("spade", 1.0, {"at": beast.home + Vector2(0, -30)})
-	await _wait(0.12)
+	var at: Vector2 = beast.home + Vector2(0, -30)
+	fx.add("spade", 1.05, {"at": at})
+	await _wait(0.34)
 	Sound.play("anchor")
-	await _wait(0.28)
-	_shake = 9
-	beast.hit(0.1, _d(0.4))
+	fx.impact(at, Palette.ACCENT[2], 0.25)
+	_blow(0.12)
+	beast.hit(0.25)
 	meter.strike = e.strike
-	create_tween().tween_property(meter, "bump", 0.0, _d(0.6)).from(1.0)
-	fx.number(_at(meter, Vector2(meter.size.x - 90, 96)), "-%d" % e.n, Palette.ACCENT[2], 56)
-	await _wait(0.42)
+	create_tween().tween_property(meter, "bump", 0.0, _d(0.7)).from(1.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	fx.number(_at(meter, Vector2(meter.size.x - 84, 178)), "-%d" % e.n, Palette.ACCENT[2], 56)
+	await _wait(0.5)
 
 
 func _ev_damage(e: Dictionary) -> void:
 	var target: Vector2 = beast.home
 	var power := clampf(e.n / 20.0, 0.15, 1.0)
 	if e.doubled:
-		fx.add("mark", 0.9, {"at": target + Vector2(0, -30), "suit": Cards.CLUBS})
+		fx.add("mark", 0.95, {"at": target + Vector2(0, -30), "suit": Cards.CLUBS})
 		for i in 2:
-			var from: Vector2 = _attack[i % _attack.size()].position + card_size / 2
-			fx.add("harpoon", 0.75, {"from": from, "to": target + Vector2(-34 + i * 68, -10 + i * 24)})
+			var v: Control = _attack[i % _attack.size()]
+			var from: Vector2 = v.position + card_size / 2
+			fx.add("harpoon", 0.8, {"from": from, "to": target + Vector2(-34 + i * 68, -10 + i * 24)})
 			Sound.play("throw", 1.0 + i * 0.12)
+			# The card recoils as it throws
+			var home: Vector2 = v.position
+			var tw: Tween = v.free_hand()
+			tw.tween_property(v, "position", home + Vector2(0, 20), _d(0.08)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			tw.tween_property(v, "position", home, _d(0.30)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 			await _wait(0.13)
-		await _wait(0.27)
+		await _wait(0.12)
 		Sound.play("bighit")
 	else:
 		for v: Control in _attack:
-			var tw := _card_tween(v)
-			var home := v.position
-			tw.tween_property(v, "position", home + Vector2(0, 26), _d(0.12)).set_ease(Tween.EASE_OUT)
-			tw.tween_property(v, "position", home.lerp(target - card_size / 2, 0.75), _d(0.11)).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-			tw.tween_property(v, "position", home, _d(0.24)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		await _wait(0.23)
-		fx.add("slam", 0.5, {"at": target, "color": Palette.GOLD})
+			var home: Vector2 = v.position
+			var lean: float = v.rotation
+			var tw: Tween = v.free_hand()
+			tw.tween_property(v, "position", home + Vector2(0, 34), _d(0.15)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(v, "rotation", lean * 0.4, _d(0.15)).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(v, "position", home.lerp(target - card_size / 2, 0.8), _d(0.13)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			tw.tween_property(v, "position", home, _d(0.36)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(v, "rotation", lean, _d(0.36)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		await _wait(0.27)
+		fx.add("slam", 0.55, {"at": target, "color": Palette.GOLD, "tilt": randf_range(-0.35, 0.35)})
 		Sound.play("bighit" if e.n >= 12 else "hit", randf_range(0.94, 1.06))
 	# Impact
-	_shake = 6 + 20 * power
+	_blow(power)
 	Store.buzz(25 + int(35 * power))
-	beast.hit(power, _d(0.6))
-	fx.drops(target + Vector2(0, 90 * beast.size_scale), Palette.FOAM, 14 + int(22 * power), 420 + 420 * power)
-	fx.number(target + Vector2(0, -90), "-%d" % e.n, Palette.GOLD if e.doubled else Palette.PAPER, 84 + int(44 * power))
+	beast.hit(power)
+	fx.impact(target, Palette.GOLD if e.doubled else Color("ffe9c4"), power)
+	fx.drops(_waterline(), Palette.FOAM, 14 + int(22 * power), 420 + 420 * power)
+	fx.number(_above(90), "-%d" % e.n, Palette.GOLD if e.doubled else Palette.PAPER, 84 + int(44 * power))
 	var tw := create_tween()
-	tw.tween_property(meter, "health", float(e.health), _d(0.18)).set_ease(Tween.EASE_OUT)
-	tw.tween_property(meter, "trail", float(e.health), _d(0.45)).set_delay(_d(0.1))
-	await _wait(0.55)
+	tw.tween_property(meter, "health", float(e.health), _d(0.24)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(meter, "trail", float(e.health), _d(0.5)).set_delay(_d(0.08)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await _wait(0.6)
 	_attack_to_table()
-	await _wait(0.28)
+	await _wait(0.36)
 
 
 ## Played cards shrink into the row that stays until the beast is beaten.
 func _attack_to_table() -> void:
 	var n: int = piles.played.size() + _attack.size()
 	var first: int = piles.played.size()
-	var ids: Array[int] = []
 	for i in _attack.size():
 		var v: Control = _attack[i]
-		ids.append(v.card)
-		var tw := _card_tween(v).set_parallel()
-		var s: float = piles.MINI.x / card_size.x
-		tw.tween_property(v, "position", _at(piles, piles.chip_at(first + i, n)) - card_size / 2, _d(0.26)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.tween_property(v, "scale", Vector2.ONE * s, _d(0.26))
-		tw.tween_property(v, "rotation", 0.0, _d(0.2))
-		tw.chain().tween_callback(func() -> void:
+		var to: Vector2 = _at(piles, piles.chip_at(first + i, n)) - card_size / 2
+		v.fly(to, _d(0.32), Vector2(0, -24), piles.MINI.x / card_size.x).tween_callback(func() -> void:
 			piles.played.append(v.card)
 			piles.queue_redraw()
 			v.queue_free())
@@ -687,128 +728,160 @@ func _attack_to_table() -> void:
 
 
 func _ev_held() -> void:
-	beast.threaten(_d(0.2))
+	beast.threaten(_d(0.24))
 	Sound.play("roar", 1.3)
-	await _wait(0.25)
+	await _wait(0.26)
 	Sound.play("anchor", 1.2)
 	fx.number(beast.home + Vector2(0, -40), "Held fast", Palette.ACCENT[2], 64)
-	_shake = 7
-	beast.settle(_d(0.35))
-	await _wait(0.5)
+	fx.add("shock", 0.6, {"at": beast.home, "color": Palette.ACCENT[2], "reach": 230.0})
+	_blow(0.1)
+	beast.settle(_d(0.45))
+	await _wait(0.55)
 
 
 func _ev_struck(e: Dictionary) -> void:
 	var middle := _at(hand_area, hand_area.size / 2)
 	var shields: Array = []
-	for i in e.cards.size():
+	var n: int = e.cards.size()
+	for i in n:
 		var v: Control = views[e.cards[i]]
 		views.erase(e.cards[i])
 		v.z_index = 5
 		v.chosen = false
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		shields.append(v)
-		var to := Vector2(size.x / 2 + (i - (e.cards.size() - 1) / 2.0) * card_size.x * 0.55, _at(hand_area, Vector2.ZERO).y + 10) - Vector2(card_size.x / 2, card_size.y * 0.3)
-		_card_tween(v).tween_property(v, "position", to, _d(0.25)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	await _wait(0.2)
+		var side := i - (n - 1) / 2.0
+		var to := Vector2(size.x / 2 + side * card_size.x * 0.55, _at(hand_area, Vector2.ZERO).y + 10 + absf(side) * 5) - Vector2(card_size.x / 2, card_size.y * 0.3)
+		v.fly(to, _d(0.30), Vector2(0, -30), 1.04, side * 0.05)
+	await _wait(0.24)
 	await _beast_attack(middle)
 	var pile: Vector2 = _at(piles, piles.discard_at())
-	for i in shields.size():
+	for i in n:
 		var v: Control = shields[i]
-		var from: Vector2 = v.position
-		var mid := from + Vector2(randf_range(-160, 160), -170)
-		var spin := randf_range(-2.4, 2.4)
-		var tw := _card_tween(v)
-		tw.tween_interval(_d(0.04 * i))
-		tw.tween_method(func(k: float) -> void:
-			v.position = from.bezier_interpolate(mid, mid, pile - card_size / 2, k)
-			v.rotation = spin * k
-			v.scale = Vector2.ONE * lerpf(1, piles.MINI.x / card_size.x, k), 0.0, 1.0, _d(0.5)).set_ease(Tween.EASE_IN)
-		tw.tween_callback(func() -> void:
+		var bend := Vector2(randf_range(-150, 90), randf_range(-330, -210))
+		v.fly(pile - card_size / 2, _d(0.56), bend, piles.MINI.x / card_size.x, [-TAU, TAU].pick_random(), false, _d(0.05 * i)).tween_callback(func() -> void:
 			piles.add_discard(v.card)
 			v.queue_free())
-	_arrange(0.4)
+	_arrange()
 	# Until the last card has landed on the pile
-	await _wait(0.6 + 0.04 * shields.size())
+	await _wait(0.6 + 0.05 * n)
 
 
 ## The beast throws itself at your hand.
 func _beast_attack(target: Vector2) -> void:
 	Sound.play("roar", 0.85)
 	beast.z_index = 4
-	await beast.lunge(target, _d(0.42)).finished
+	beast.lunge(target, _d(0.5))
+	await _wait(0.5)
 	Sound.play("strike")
 	Store.buzz(140)
-	_shake = 34
-	fx.screen(Color(Palette.DANGER, 0.5), 0.45)
-	fx.add("claws", 0.55, {"rect": Rect2(_at(hand_area, Vector2.ZERO), hand_area.size)})
-	fx.drops(target + Vector2(0, -160), Palette.FOAM, 30, 900)
-	beast.settle(_d(0.5))
+	_blow(1.25)
+	fx.edges(Color(Palette.DANGER, 0.55), 0.8)
+	fx.add("claws", 0.7, {"rect": Rect2(_at(hand_area, Vector2.ZERO), hand_area.size)})
+	fx.sparks(target + Vector2(0, -90), Palette.DANGER.lightened(0.3), 22, 1100)
+	fx.drops(target + Vector2(0, -150), Palette.FOAM, 30, 900)
+	beast.settle(_d(0.6))
 	await _wait(0.16)
 	beast.z_index = 0
 
 
 func _ev_refresh(e: Dictionary) -> void:
 	Sound.play("beacon")
-	fx.screen(Color(1, 0.9, 0.6, 0.55), 0.8)
-	fx.add("mark", 1.1, {"at": beast.home, "suit": 4})
-	create_tween().tween_property(back, "flare", 0.0, _d(1.4)).from(1.0)
+	fx.add("mark", 1.2, {"at": beast.home, "suit": 4})
+	fx.add("rays", 1.3, {"at": beast.home, "color": Palette.GOLD, "reach": 460.0})
+	fx.edges(Color(Palette.GOLD, 0.30), 1.2)
+	create_tween().tween_property(back, "flare", 0.0, _d(1.6)).from(1.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var pile: Vector2 = _at(piles, piles.discard_at())
-	for i in e.cards.size():
+	var n: int = e.cards.size()
+	for i in n:
 		var v: Control = views[e.cards[i]]
 		views.erase(e.cards[i])
-		var tw := _card_tween(v)
-		tw.tween_interval(_d(i * 0.04))
-		tw.tween_property(v, "position", pile - card_size / 2, _d(0.3)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tw.parallel().tween_property(v, "scale", Vector2.ONE * 0.38, _d(0.3))
-		tw.tween_callback(func() -> void:
+		v.fly(pile - card_size / 2, _d(0.44), Vector2(0, -170), piles.MINI.x / card_size.x, TAU, false, _d(i * 0.04)).tween_callback(func() -> void:
 			piles.add_discard(v.card)
 			v.queue_free())
-	await _wait(0.75)
+	await _wait(0.5 + n * 0.04)
 
 
 func _ev_beaten(e: Dictionary) -> void:
-	var deck_pos: Vector2 = _at(piles, piles.deck_at())
+	var card: int = Cards.TAMED_BASE + e.beast
+	_ripple(0, 0.8)
 	if e.clean:
 		Sound.play("tame")
-		fx.number(beast.home + Vector2(0, -150), "Exactly!", Palette.GOLD, 76)
-		fx.add("rays", 1.1, {"at": beast.home, "color": Palette.GOLD, "reach": 460.0})
-		await beast.tame(deck_pos, _d(1.0)).finished
-		piles.deck += 1
+		fx.number(_above(150), "Exactly!", Palette.GOLD, 76)
+		fx.add("rays", 1.4, {"at": beast.home, "color": Palette.GOLD, "reach": 460.0})
+		beast.tame(_d(1.05))
+		await _wait(0.34)
+		fx.motes(beast.home, Vector2(120, 130) * beast.size_scale, beast.home, Palette.GOLD, 34, 1.0)
+		await _wait(0.38)
+		await _join_deck(card)
 	else:
 		Sound.play("sink")
-		fx.drops(beast.home + Vector2(0, 100 * beast.size_scale), Palette.FOAM, 40, 760)
-		await beast.sink(_d(0.9)).finished
-		piles.add_discard(Cards.TAMED_BASE + e.beast)
+		fx.drops(_waterline(), Palette.FOAM, 24, 520)
+		beast.sink(_d(1.0))
+		await _wait(0.62)
+		fx.drops(_waterline(), Palette.FOAM, 42, 800)
+		await _wait(0.38)
+		_ghost(_waterline(), _at(piles, piles.discard_at()), 0, card)
+		await _wait(0.46)
+		piles.add_discard(card)
 	var gone: Array[int] = piles.played.duplicate()
 	piles.played.clear()
 	piles.queue_redraw()
 	for i in gone.size():
 		_ghost(_at(piles, piles.chip_at(i, gone.size())), _at(piles, piles.discard_at()), i * 0.03, gone[i])
-	await _wait(0.46 + 0.03 * gone.size())
+	await _wait(0.48 + 0.03 * gone.size())
 	for c in gone:
 		piles.add_discard(c)
+
+
+## The gold gathers into the beast's own card, which goes on top of the deck.
+func _join_deck(card: int) -> void:
+	var v := CardView.new()
+	cards_layer.add_child(v)
+	v.setup(card, card_size)
+	v.z_index = 6
+	v.position = beast.home - card_size / 2
+	v.scale = Vector2.ONE * 0.1
+	fx.add("halo", 0.8, {"at": beast.home, "color": Palette.GOLD, "reach": 330.0})
+	var tw: Tween = v.free_hand()
+	tw.tween_property(v, "scale", Vector2.ONE * 1.12, _d(0.34)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await _wait(0.62)
+	v.fly(_at(piles, piles.deck_at()) - card_size / 2, _d(0.5), Vector2(0, -130), piles.MINI.x / card_size.x, 0.0, true)
+	await _wait(0.5)
+	v.queue_free()
+	piles.deck += 1
+	fx.sparks(_at(piles, piles.deck_at()), Palette.GOLD, 14, 480)
 
 
 func _ev_arrive() -> void:
 	_show_beast()
 	Sound.play("arrive")
-	name_label.modulate.a = 0
-	immune_row.modulate.a = 0
-	var tw := create_tween()
-	tw.tween_property(name_label, "modulate:a", 1.0, _d(0.4))
-	tw.tween_property(immune_row, "modulate:a", 1.0, _d(0.3))
-	fx.drops(Vector2(beast.home.x, _at(space, space.size).y - 30), Palette.FOAM, 26, 620)
-	await beast.rise(_d(1.0)).finished
+	var tw := create_tween().set_parallel()
+	for pair: Array in [[name_label, 0.0], [immune_row, 0.18]]:
+		var l: Control = pair[0]
+		l.modulate.a = 0
+		l.offset_transform_position = Vector2(0, 18)
+		tw.tween_property(l, "modulate:a", 1.0, _d(0.45)).set_delay(_d(pair[1]))
+		tw.tween_property(l, "offset_transform_position", Vector2.ZERO, _d(0.55)).set_delay(_d(pair[1])).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for bar in ["health", "trail"]:
+		tw.tween_property(meter, bar, float(g.max_health()), _d(0.8)).from(0.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	meter.health = 0
+	meter.trail = 0
+	beast.rise(_d(1.05))
+	_ripple(1, 1.0)
+	fx.drops(_waterline(), Palette.FOAM, 26, 520)
+	await _wait(0.3)
+	fx.drops(_waterline(), Palette.FOAM, 30, 760)
+	await _wait(0.8)
 
 
 func _ev_won() -> void:
 	track.show_game(g)
 	Sound.music("")
 	Sound.play("win")
-	var tw := create_tween().set_parallel()
-	tw.tween_property(back, "dawn", 1.0, 2.2)
-	tw.tween_property(front, "dawn", 1.0, 2.2)
-	await _wait(2.4)
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(back, "dawn", 1.0, 2.6)
+	tw.tween_property(front, "dawn", 1.0, 2.6)
+	await _wait(2.8)
 
 
 func _ev_lost() -> void:
@@ -822,7 +895,7 @@ func _ev_lost() -> void:
 		hint.text = "No cards left to play."
 		await _wait(0.9)
 	Sound.play("lose")
-	create_tween().tween_property(back, "light", 0.0, 0.8)
-	var tw := create_tween().set_parallel()
-	tw.tween_property(cards_layer, "modulate", Color(0.35, 0.4, 0.5), 1.0)
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(back, "light", 0.0, 0.9)
+	tw.tween_property(cards_layer, "modulate", Color(0.35, 0.4, 0.5), 1.1)
 	await _wait(1.5)

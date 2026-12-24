@@ -50,6 +50,23 @@ static func _button(t: Theme, type: String, fill: Color, edge: Color, text: Colo
 	t.set_color("font_disabled_color", type, Color(Palette.PAPER, 0.62))
 
 
+## The button gives a little under the finger and springs back.
+static func lively(b: BaseButton) -> void:
+	b.offset_transform_enabled = true
+	b.button_down.connect(func() -> void: _press(b, 0.955, 0.07, Tween.TRANS_SINE))
+	b.button_up.connect(func() -> void: _press(b, 1.0, 0.28, Tween.TRANS_BACK))
+
+
+static func _press(b: BaseButton, to: float, sec: float, how: Tween.TransitionType) -> void:
+	if b.has_meta("press") and (b.get_meta("press") as Tween).is_valid():
+		(b.get_meta("press") as Tween).kill()
+	if not b.is_inside_tree():
+		return
+	var tw := b.create_tween()
+	b.set_meta("press", tw)
+	tw.tween_property(b, "offset_transform_scale", Vector2.ONE * to, sec).set_trans(how).set_ease(Tween.EASE_OUT)
+
+
 static func _roomy(s: StyleBoxFlat) -> StyleBoxFlat:
 	s.content_margin_left = 34
 	s.content_margin_right = 34
