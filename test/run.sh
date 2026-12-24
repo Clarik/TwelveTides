@@ -17,6 +17,9 @@ if [ -f test/test_ui.gd ]; then
   for size in 720x1280 1080x2400 800x1280 1920x950 1366x650; do
     timeout 170 "$GODOT" --headless --audio-driver Dummy --fixed-fps 30 --path . -s test/test_ui.gd -- "size=$size" >"$out/ui-$size" 2>&1 & pids[ui-$size]=$!
   done
+  for seed in 1 2 3; do
+    timeout 170 "$GODOT" --headless --audio-driver Dummy --fixed-fps 20 --path . -s test/test_monkey.gd -- "seed=$seed" >"$out/monkey-$seed" 2>&1 & pids[monkey-$seed]=$!
+  done
   for size in 720x1280 1366x650; do
     timeout 170 "$GODOT" --headless --audio-driver Dummy --fixed-fps 60 --path . -s test/test_motion.gd -- "size=$size" >"$out/motion-$size" 2>&1 & pids[motion-$size]=$!
   done

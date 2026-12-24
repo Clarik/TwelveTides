@@ -70,6 +70,7 @@ func _initialize() -> void:
 	await play_again()
 	await warnings()
 	await low_deck()
+	await two_taps()
 	await no_saving()
 	await close_and_continue()
 	where = "slow phone"
@@ -674,6 +675,46 @@ func no_saving() -> void:
 	store.folder = real
 	store.save_run(main.table.g)
 	ok(not store.trouble and JSON.stringify(store.load_run().to_dict()) == left, "saving again as soon as it can")
+	main._to_menu()
+	await wait(1.0)
+
+
+## A double tap, or two fingers, within one frame: only the first one counts.
+func two_taps() -> void:
+	where = "two taps"
+	var at_once := func(a: Control, b: Control) -> void:
+		for c in [a, b]:
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.pressed = down
+				e.position = c.get_global_rect().get_center()
+				e.global_position = e.position
+				screen.push_input(e, true)
+	var one_table := func() -> bool:
+		var t: Control = main.table
+		return main.get_children().filter(func(n: Node) -> bool: return n.scene_file_path == t.scene_file_path).size() == 1 and t.cards_layer.get_child_count() == t.g.hand.size()
+	var g := await deal([3, 34, 10 + 96], [5, 6], 2)
+	store.save_run(g)
+	var was := JSON.stringify(g.to_dict())
+	main._pause()
+	await wait(0.5)
+	at_once.call(button("Main menu"), button("Main menu"))
+	await wait(1.5)
+	ok(main.table == null and main.panels.is_empty() and main.menu.visible, "back in the menu")
+	at_once.call(main.continue_button, main.continue_button)
+	await wait(1.2)
+	await settle()
+	ok(one_table.call() and JSON.stringify(main.table.g.to_dict()) == was, "continue: one game, dealt once")
+	main._to_menu()
+	await wait(1.5)
+	await press("New game")
+	await wait(0.5)
+	at_once.call(button("Easy"), button("Hard"))
+	await wait(1.2)
+	await settle()
+	ok(one_table.call() and main.table.g.difficulty == 0, "new game: the first level tapped, dealt once")
+	ok(JSON.stringify(store.load_run().to_dict()) == JSON.stringify(main.table.g.to_dict()), "and that one is saved")
 	main._to_menu()
 	await wait(1.0)
 

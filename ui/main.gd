@@ -21,6 +21,7 @@ var _frames := 0      # drawn since _since, to see whether this phone keeps up
 var _since := 0
 var _slow := 0
 var _told := false    # that saving doesn't work
+var _water: Tween     # the veil's one mover
 
 @onready var menu: Control = $Menu
 @onready var back: Control = $Back
@@ -53,7 +54,7 @@ func _ready() -> void:
 	_fit()
 	# The water drains away, the title rises, and the buttons follow.
 	_level = 1
-	create_tween().tween_property(self, "_level", 0.0, 1.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_dark(false, 1.0)
 	_appear(%Title, 0.35, 0.8)
 	var delay := 0.55
 	for c: Control in %Buttons.get_children():
@@ -173,9 +174,9 @@ func _notification(what: int) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	var used := true
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
 		return   # meant for the browser or the computer
+	var used := true
 	if event.keycode == KEY_ESCAPE:
 		_step_back()
 	elif _changing():
@@ -199,7 +200,8 @@ func _press_gold(from: Control) -> void:
 			return
 
 
-## The screen is dark between the menu and the table.
+## The screen is dark between the menu and the table. Until it is light again,
+## nothing else may be opened: a quick second tap would deal the same game twice.
 func _changing() -> bool:
 	return veil.mouse_filter == Control.MOUSE_FILTER_STOP
 
@@ -225,6 +227,8 @@ func _where(run: Game) -> String:
 
 
 func _continue() -> void:
+	if _changing():
+		return
 	var run := Store.load_run()
 	if run:
 		_open_table(run, false)
@@ -233,6 +237,8 @@ func _continue() -> void:
 
 
 func _start(level: int) -> void:
+	if _changing():
+		return
 	Store.last_level = level
 	Store.save_settings()
 	var g := Game.new()
@@ -242,6 +248,8 @@ func _start(level: int) -> void:
 
 
 func _open_table(g: Game, fresh: bool) -> void:
+	if _changing():
+		return
 	await _dark(true)
 	_drop_panels()
 	if table:
@@ -264,6 +272,8 @@ func _open_table(g: Game, fresh: bool) -> void:
 
 
 func _to_menu() -> void:
+	if _changing():
+		return
 	await _dark(true)
 	_drop_panels()
 	if table:
@@ -273,11 +283,15 @@ func _to_menu() -> void:
 	_dark(false)
 
 
-func _dark(on: bool) -> void:
+func _dark(on: bool, sec := 0.0) -> void:
 	veil.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
-	var tw := create_tween()
-	tw.tween_property(self, "_level", 1.0 if on else 0.0, 0.42 if on else 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	await tw.finished
+	veil.show()   # now, not with the first drop: a hidden veil stops no taps
+	if _water:
+		_water.kill()
+	_water = create_tween()
+	_water.tween_property(self, "_level", 1.0 if on else 0.0, sec if sec > 0 else (0.42 if on else 0.6)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if on:
+		await _water.finished
 
 
 # --- Panels ----------------------------------------------------------------
