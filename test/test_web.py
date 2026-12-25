@@ -20,10 +20,10 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PARTS = ("chrome-play", "chrome-keep", "firefox-keep")
+PARTS = ("chrome-play", "chrome-keep", "firefox-keep", "firefox-tabs")
 PART = next((a for a in sys.argv[1:] if a in PARTS), "")
 PICTURES = next((pathlib.Path(a) for a in sys.argv[1:] if a not in PARTS), None)
-W, H = 1280, 634
+W, H = 640, 317  # small, because it is drawn in software; windows_browser.sh plays at full size
 K = H / 1120  # the game lays a wide window out 1120 high
 checks = failures = 0
 
@@ -433,7 +433,7 @@ def run(b, address):
     print(f"  {PART}: opened in {time.time() - t - 4.5:.1f} s")
     b.picture("menu")
     mid = W / K / 2
-    b.click(438, 790)  # New game
+    b.click(438, 674)  # New game
     b.wait(1.2)
     loud = 0
     for _ in range(8):
@@ -441,20 +441,33 @@ def run(b, address):
         loud = max(loud, b.js("loudness()"))
     ok(loud > 0.001, f"music plays after the first click ({loud:.4f})")
     b.picture("levels")
-    b.click(mid, 465)  # Easy
+    wanted = PART.endswith("play")
+    if wanted:
+        b.click(mid, 386)  # Random challenge: on
+        b.wait(0.5)
+    b.click(mid, 542)  # Easy
+    if wanted:
+        b.wait(1.5)
+        b.picture("challenge")
+        ok("voyage.json" not in b.js(SAVED), "the challenge is shown before the game begins")
+        b.click(mid, 676)  # Start
     b.wait(7)
     b.picture("table")
-    ok(b.js(SAVED).get("voyage.json", {}).get("difficulty") == 0, "an easy voyage began and is saved")
-    done = play(b, 4 if PART.endswith("play") else 1)
+    v = b.js(SAVED).get("voyage.json", {})
+    ok(v.get("difficulty") == 0, "an easy voyage began and is saved")
+    ok(("challenge" in v) == wanted, "it has a challenge only if the player asked for one")
+    done = play(b, 2 if PART.startswith("chrome") else 1)
     ok(done >= 1, "turns can be played with the mouse")
     print(f"  {PART}: music at {loud:.3f}, {done} actions played")
     if PART.endswith("play"):
-        b.resize(620, 900)
+        b.resize(310, 450)
         b.wait(2)
         b.picture("narrow")
         b.resize(W, H)
         b.wait(1.5)
         b.picture("later")
+    elif PART.endswith("tabs"):
+        two_tabs(b, address, b.js(SAVED).get("voyage.json"))
     else:
         before = b.js(SAVED).get("voyage.json")
         b.key("Escape", 27)
@@ -465,12 +478,10 @@ def run(b, address):
         ok(load(b, address), "it opens again")
         b.picture("again")
         ok(b.js(SAVED).get("voyage.json") == before and before is not None, "the voyage is still there")
-        b.click(438, 690)  # Continue
+        b.click(438, 558)  # Continue
         b.wait(4)
         b.picture("continued")
         ok(b.js(SAVED).get("voyage.json") == before, "and continuing changes nothing")
-        if PART.startswith("firefox"):
-            two_tabs(b, address, before)
     errors, outside = b.trouble(address)
     ok(not outside, f"it asks for nothing outside the page: {outside}")
     ok(not errors, "no errors: " + " | ".join(dict.fromkeys(errors))[:1500])
@@ -480,8 +491,11 @@ def main():
     if not PART:
         kids = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:], p]) for p in PARTS]
         sys.exit(max([k.wait() for k in kids]))
-    # Beside the page, not in /tmp: some Firefox packages can't read files there.
-    with tempfile.TemporaryDirectory(prefix="test-", dir=ROOT / "build", ignore_cleanup_errors=True) as tmp:
+    # In memory, because browsers write a profile in hundreds of small safe steps, slow
+    # on a busy disk. Not in /tmp: Firefox as a snap only sees names like this one.
+    memory = pathlib.Path("/dev/shm")
+    place = memory if os.access(memory, os.W_OK) else ROOT / "build"
+    with tempfile.TemporaryDirectory(prefix="snap.firefox.tides-", dir=place, ignore_cleanup_errors=True) as tmp:
         alone = pathlib.Path(tmp) / "a folder with spaces"
         alone.mkdir()
         shutil.copy(ROOT / "build/pc/index.html", alone)

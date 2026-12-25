@@ -77,12 +77,12 @@ const timed = async (what, how) => {
 		await pic('menu');
 		out.timing = [await timed('menu', () => wait(1500))];
 		out.canvas = await js("document.getElementById('canvas').width+'x'+document.getElementById('canvas').height");
-		await click(438, 790);
+		await click(438, 674);   // New game
 		await wait(700);
 		let l = 0;
 		for (let i = 0; i < 6; i++) { await wait(120); l = Math.max(l, await js('loudness()')); }
 		out.music = +l.toFixed(4);
-		out.timing.push(await timed('opening a voyage', async () => { await click(mid, 465); await wait(4000); }));
+		out.timing.push(await timed('opening a voyage', async () => { await click(mid, 542); await wait(4000); }));
 		await pic('table');
 		let s = await save();
 		out.started = !!s && s.difficulty === 0;
