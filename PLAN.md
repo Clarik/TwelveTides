@@ -75,7 +75,7 @@ Multiplayer, iPhone, online leaderboards, accounts.
 **Godot 4.8** (chosen 2026-12-23 instead of Flutter), with the Compatibility renderer so it runs on the widest range of phones.
 
 ```
-twelve-tides/
+TwelveTides/
   engine/        rules only, no screen code
   data/          saved run, settings
   ui/            screens, cards, beasts, animation

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, signs and checks build/twelve-tides.apk.
+# Builds, signs and checks build/TwelveTides.apk.
 # The signing key lives outside the project, in ~/.config/twelve-tides. Keep a
 # copy of that folder: updates only install over an app signed with the same key.
 set -euo pipefail
@@ -20,7 +20,7 @@ fi
 export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEY/release.keystore"
 export GODOT_ANDROID_KEYSTORE_RELEASE_USER=twelvetides
 GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$(cat "$KEY/password.txt")"; export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD
-APK=build/twelve-tides.apk
+APK=build/TwelveTides.apk
 rm -f "$APK" "$APK.idsig"
 log="$(mktemp)"; trap 'rm -f "$log"' EXIT
 "$GODOT" --headless --path . --export-release Android "$APK" >"$log" 2>&1 || { cat "$log"; exit 1; }

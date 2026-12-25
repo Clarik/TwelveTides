@@ -4,7 +4,7 @@ Last update: 2026-12-25.
 
 ## Now
 
-Version 1.5.0 (code 8) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
+Version 1.5.0 (code 8) is built, for phones `build/TwelveTides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
 
 1.3.0 answers "make the game better in terms of UI and gameplay, makes no mistakes" and "I want the animation more beautiful and smooth". The rules did not change; the engine was checked again against the publisher's PDF. New:
 

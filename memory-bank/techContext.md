@@ -13,7 +13,7 @@
 | `godot --headless --audio-driver Dummy --fixed-fps 20 --path . -s test/test_monkey.gd -- seed=9` | One monkey: 2,500 random taps, keys, window shapes and menu visits, comparing game, save and screen. Try new seeds after changing `ui/`. New games use the clock, so a seed doesn't repeat exactly |
 | `godot --headless --audio-driver Dummy --fixed-fps 30 --path . -s test/test_ui.gd -- size=720x1280 only=challenges` | One screen test alone, a few seconds. `only` is the name of a function in it |
 | `tool/simulate.sh 3000` | Bot win rates for all three difficulties |
-| `tool/build_apk.sh` | Builds, signs and checks `build/twelve-tides.apk` |
+| `tool/build_apk.sh` | Builds, signs and checks `build/TwelveTides.apk` |
 | `tool/build_web.sh` | Builds `build/pc/index.html`, about 18 MB |
 | `python3 test/test_web.py shots` | Plays that page from disk with the mouse, in two Chromiums and two Firefoxes at once, one of them with a challenge; under 2 minutes. Not part of `run.sh`. Don't run anything else beside it: Chromium draws in software here, so its window is small and every click waits for a frame. The profiles live in `/dev/shm`, because the disk can take 0.25 s for each safe write. Uses Playwright's Chromium in `~/.cache`, or `CHROME=/path`. **It clicks at fixed places:** after changing the menu or the New game panel, correct the numbers in it and in `windows_browser.js` |
 | `test/windows_browser.sh chrome edge` | Plays the page in the real Windows browsers, hidden, and times every frame; about 35 seconds each. Prints the folder with its pictures (in the Windows Temp folder; delete it afterwards) |
