@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Every test, in parallel. Exits non-zero if any part fails.
 set -uo pipefail
+SECONDS=0
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-$HOME/.local/bin/godot}"
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 declare -A pids
-for part in rules shuffle losing random0 random1 random2 random3; do
+for part in rules shuffle losing goals0 goals1 random0 random1 random2 random3; do
   timeout 170 "$GODOT" --headless --path . -s test/test_engine.gd -- "part=$part" >"$out/$part" 2>&1 & pids[$part]=$!
 done
 # Random games, followed by a second set of rules written on its own
@@ -30,6 +31,7 @@ for part in "${!pids[@]}"; do
   wait "${pids[$part]}"; code=$?
   if [ $code -ne 0 ] || grep -E 'SCRIPT ERROR|Parse Error|^ERROR' "$out/$part" | grep -qv 'resources still in use at exit'; then
     bad=1; echo "FAILED $part (exit $code)"; tail -n 40 "$out/$part"
-  else grep -E 'checks, 0 failures' "$out/$part" || { bad=1; echo "FAILED $part: no result"; }; fi
+  else grep -E 'checks, 0 failures' "$out/$part" | sed "s/\$/ (after $SECONDS s)/" || { bad=1; echo "FAILED $part: no result"; }; fi
 done
+echo "$SECONDS seconds"
 exit $bad

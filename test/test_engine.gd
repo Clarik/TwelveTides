@@ -6,6 +6,7 @@ const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
 const Bot := preload("res://engine/bot.gd")
 const Advice := preload("res://engine/advice.gd")
+const Challenge := preload("res://engine/challenge.gd")
 
 const C := Cards.CLUBS
 const D := Cards.DIAMONDS
@@ -40,6 +41,10 @@ func _init() -> void:
 		current = "losing"
 		_loss_with_jokers()
 		_loss_while_defending()
+	for k in 2:
+		if part == "all" or part == "goals%d" % k:
+			current = "goals%d" % k
+			_goals_in_play(900000 + k * 10000, 150)
 	for k in 4:
 		if part == "all" or part == "random%d" % k:
 			current = "random%d" % k
@@ -253,6 +258,271 @@ func test_aces() -> void:
 func test_same_suit_counts_once() -> void:
 	var g := fight(GULPER, [c(C, 1), c(C, 8), c(S, 10)])
 	eq(g.preview(ints([c(C, 1), c(C, 8)])).damage, 18, "9 doubled once")
+
+
+## Every challenge, done by hand once and just missed once.
+func test_challenges() -> void:
+	var goal := func(g: Game, id: String, have := 0, level := 2) -> Challenge:
+		g.challenge = Challenge.make(id, level)
+		g.challenge.have = have
+		return g.challenge
+	var news := func(g: Game) -> int:
+		return g.events.filter(func(e: Dictionary) -> bool: return e.kind == "challenge").size()
+	const OPEN := Challenge.State.OPEN
+	const DONE := Challenge.State.DONE
+	const MISSED := Challenge.State.MISSED
+
+	var g := fight(EEL, [c(H, 10), c(C, 10), c(C, 9), c(S, 5), c(D, 2)])
+	g.jokers = 1
+	var a: Challenge = goal.call(g, "exact", 2)
+	g.play(ints([c(H, 10)]))
+	ok(a.state == OPEN and a.have == 2 and news.call(g) == 0, "nothing beaten yet, so no news")
+	g.take_strike(ints([c(C, 9), c(S, 5)]))
+	g.play(ints([c(C, 10)]))
+	ok(a.state == DONE and a.have == 3 and news.call(g) == 1, "exactly 0 for the third time")
+	var kinds: Array = g.events.map(func(e: Dictionary) -> String: return e.kind)
+	ok(kinds.find("challenge") == kinds.find("beaten") + 1 and kinds.find("arrive") > kinds.find("challenge"), "told before the next beast rises: %s" % [kinds])
+	g.play(ints([c(D, 2)]))
+	ok(a.state == DONE and news.call(g) == 0, "and only once")
+
+	g = fight(GULLS, [c(C, 10), c(C, 1), c(C, 9), c(S, 10)])
+	a = goal.call(g, "exact", 2)
+	g.play(ints([c(C, 10), c(C, 1)]))
+	ok(g.tide == 1 and a.have == 2, "22 damage to 20 health isn't exact")
+	g = fight(GULLS, [c(C, 10), c(C, 1), c(C, 9), c(S, 10)])
+	a = goal.call(g, "single")
+	g.play(ints([c(C, 10)]))
+	ok(a.state == DONE, "beaten with the first attack")
+	g = fight(GULLS, [c(S, 10), c(C, 10), c(C, 9)])
+	a = goal.call(g, "single")
+	g.play(ints([c(S, 10)]))
+	g.play(ints([c(C, 10)]))
+	ok(g.tide == 1 and a.state == OPEN, "not with the second")
+	g = fight(GULLS, [c(S, 10), c(S, 9), c(C, 10), c(C, 9)])
+	a = goal.call(g, "hold")
+	g.play(ints([c(S, 10)]))
+	ok(a.have == 1 and a.state == OPEN, "one strike down to 0")
+	g.play(ints([c(S, 9)]))
+	ok(a.have == 1, "the same beast doesn't count twice")
+	for used in [7, 8]:
+		g = fight(GULLS, [c(C, 10), c(C, 9), c(C, 8)])
+		a = goal.call(g, "quick", 3)
+		a.turns = used
+		g.play(ints([c(C, 10)]))
+		ok(a.state == DONE, "beaten in time on turn %d of 9" % (used + 1))
+		g = fight(GULLS, [c(C, 5), c(C, 9), c(C, 8), c(H, 10)])
+		a = goal.call(g, "quick", 3)
+		a.turns = used
+		g.play(ints([c(C, 5)]))
+		ok(a.state == (MISSED if used == 8 else OPEN) and news.call(g) == int(used == 8), "turn %d of 9 without beating it" % (used + 1))
+	g = fight(GULLS, [c(S, 10), c(C, 2), c(D, 2), c(C, 9), c(S, 1), c(H, 7)])
+	a = goal.call(g, "together", 1)
+	g.play(ints([c(S, 10)]))
+	ok(a.have == 1, "one card alone doesn't count")
+	g.play(ints([c(C, 2), c(D, 2)]))
+	ok(a.have == 2, "a pair counts")
+	g.play(ints([c(S, 1), c(C, 9)]))
+	ok(a.state == DONE, "an ace with another card counts")
+	for n in [9, 10]:
+		g = fight(GULLS, [c(C, n), c(H, 10), c(S, 10)])
+		a = goal.call(g, "heavy")
+		g.play(ints([c(C, n)]))
+		ok(a.state == (DONE if n == 10 else OPEN), "%d damage of 20" % (n * 2))
+	g = fight(EEL, [c(C, 10), c(H, 10), c(S, 10)])
+	a = goal.call(g, "heavy")
+	g.play(ints([c(C, 10)]))
+	ok(a.state == OPEN, "an immune beast takes only 10")
+	g = fight(GULLS, [Cards.TAMED_BASE + 1, c(H, 10), c(S, 10)])
+	a = goal.call(g, "allies")
+	g.play(ints([Cards.TAMED_BASE + 1]))
+	ok(a.state == DONE, "a beaten beast attacks")
+	for n in [4, 5]:
+		g = fight(GULLS, [c(D, n), c(H, 10)])
+		a = goal.call(g, "draw")
+		g.play(ints([c(D, n)]))
+		ok(a.state == (DONE if n == 5 else OPEN), "drew %d of 5" % n)
+	g = fight(GULLS, [c(D, 4), c(H, 10)])
+	g.jokers = 1
+	a = goal.call(g, "draw")
+	g.refresh()
+	ok(a.state == OPEN, "a joker's cards don't count as an attack's")
+	for n in [7, 8]:
+		var pile: Array = []
+		for k in n:
+			pile.append(c(C, k + 1))
+		g = fight(EEL, [c(H, 10), c(S, 10)], pile)
+		a = goal.call(g, "return")
+		g.play(ints([c(H, 10)]))
+		ok(a.state == (DONE if n == 8 else OPEN), "returned %d of 8" % n)
+	for last in [c(D, 10), c(C, 5)]:
+		g = fight(GULLS, [c(H, 10), last, c(S, 10)])
+		a = goal.call(g, "red")
+		g.play(ints([c(H, 10)]))
+		g.take_strike(ints([c(S, 10)]))
+		g.play(ints([last]))
+		ok(g.tide == 1 and a.state == (DONE if last == c(D, 10) else OPEN), "red cards only, then %s" % Cards.label(last))
+	for given in [c(S, 10), Cards.TAMED_BASE + 4]:
+		g = fight(GULLS, [c(H, 9), given, c(C, 3)])
+		a = goal.call(g, "neat", 2)
+		g.play(ints([c(H, 9)]))
+		ok(g.take_strike(ints([given])) and a.state == (DONE if given == c(S, 10) else OPEN), "blocked 10 with %s" % Cards.label(given))
+	g = fight(GULLS, [c(C, 10), c(H, 10), c(C, 9), c(D, 10), c(S, 10), c(C, 8)])
+	g.order = ints([GULLS, BARNACLE, EEL, GULPER, 4, 5, 6, 7, 8, 9, 10, 11])   # none immune to clubs next
+	a = goal.call(g, "untouched")
+	g.play(ints([c(C, 10)]))
+	ok(a.have == 1, "beaten before it struck")
+	g.play(ints([c(C, 9)]))
+	g.take_strike(ints([c(D, 10)]))
+	g.play(ints([c(C, 8)]))
+	ok(g.tide == 2 and a.have == 1, "the next one struck first")
+	g = fight(GULLS, [c(S, 10), c(D, 1), c(H, 2), c(C, 1), c(C, 9)])
+	a = goal.call(g, "suits")
+	for card in [c(S, 10), c(D, 1), c(H, 2)]:
+		g.play(ints([card]))
+	ok(a.state == OPEN, "three suits")
+	g.play(ints([c(C, 1)]))
+	ok(a.state == DONE, "the fourth, and hearts counted though it is immune to them")
+	g = fight(GULLS, [c(C, 10), c(H, 10), c(S, 10)])
+	a = goal.call(g, "beasts", 4)
+	g.play(ints([c(C, 10)]))
+	ok(a.state == DONE, "one more beast")
+	g = fight(GULLS, [c(C, 10), c(H, 10), c(S, 10)])
+	g.jokers = 1
+	a = goal.call(g, "calm", 3, 1)
+	g.play(ints([c(C, 10)]))
+	ok(a.state == DONE, "the queens, and no joker played")
+	g.refresh()
+	ok(a.state == DONE and news.call(g) == 0, "a joker afterwards changes nothing")
+	g = fight(GULLS, [c(C, 10), c(H, 10), c(S, 10)])
+	g.jokers = 1
+	a = goal.call(g, "calm", 3, 1)
+	g.refresh()
+	ok(a.state == MISSED and news.call(g) == 1, "a joker too early")
+	ok(not Challenge.for_level(2).has("calm") and Challenge.for_level(0).size() == Challenge.ALL.size(), "nothing about jokers where there are none")
+
+	# What can't be reached any more is said at once, on the last beasts
+	g = fight(GULLS, [c(C, 10), c(C, 1), c(H, 10), c(S, 10)])
+	a = goal.call(g, "exact", 1)
+	g.order = ints(range(12))
+	g.tide = 10
+	g.health = 5
+	g.play(ints([c(C, 10), c(C, 1)]))
+	ok(g.tide == 11 and a.state == MISSED, "two to go and one beast left")
+
+	# Picking
+	var came := {}
+	var recent: Array = []
+	for i in 400:
+		var id := Challenge.pick(i % 3, recent, i * 7919)
+		ok(not recent.has(id) and Challenge.for_level(i % 3).has(id), "%s is new and fits the level" % id)
+		recent = (recent + [id]).slice(-5)
+		came[id] = true
+	ok(came.size() == Challenge.ALL.size(), "all of them come up")
+	for id: String in Challenge.ALL:
+		for level in 3:
+			a = Challenge.make(id, level)
+			ok(not a.name().contains("%") and a.how().length() > 20 and a.goal >= 1, "%s has its words: %s" % [id, a.name()])
+
+
+## A damaged challenge is dropped, and the game goes on without it.
+func test_challenge_saving() -> void:
+	var g := Game.new()
+	g.start(11, 0)
+	g.challenge = Challenge.make("neat", 0)
+	Bot.step(g)
+	var good := g.to_dict()
+	for wrong: Array in [["id", "nothing"], ["id", 3], ["n", 0], ["n", 2.5], ["have", -1], ["have", 7], ["state", 1], ["state", 9], ["suits", 16], ["turns", "x"], ["held", null]]:
+		var d := good.duplicate(true)
+		d.challenge[wrong[0]] = wrong[1]
+		var back := Game.new()
+		ok(back.from_dict(d) and back.challenge == null and back.hand == g.hand, "%s = %s" % wrong)
+	for odd: Variant in [null, 5, "x", [], {}]:
+		var d := good.duplicate(true)
+		d.challenge = odd
+		var back := Game.new()
+		ok(back.from_dict(d) and back.challenge == null, "a challenge of %s" % [odd])
+	var plain := Game.new()
+	plain.start(11, 0)
+	ok(not plain.to_dict().has("challenge"), "a game without one saves none")
+	ok(plain.from_dict(good) and plain.challenge != null, "read")
+	plain.start(12, 0)
+	ok(plain.challenge == null, "a new game starts without one")
+
+
+## Whole games with a challenge: the same game move for move as without it, and the
+## same result as a count made here on its own. Saved and read back all the way.
+func _goals_in_play(from: int, games: int) -> void:
+	var reached := {}
+	var dice := RandomNumberGenerator.new()
+	dice.seed = from
+	for i in games:
+		for level in 3:
+			var id: String = Challenge.for_level(level)[(i + from / 10000) % Challenge.for_level(level).size()]
+			var plain := Game.new()
+			plain.start(from + i, level)
+			var g := Game.new()
+			g.start(from + i, level)
+			g.challenge = Challenge.make(id, level)
+			var need: int = Challenge.ALL[id].n[level]
+			var got := 0       # how often it happened, counted here
+			var most := 0      # or how much at once
+			var fight := {"attacks": 0, "strikes": 0, "suits": {}, "held": false, "four": false}
+			var on_time := 0
+			var early := true  # no joker yet
+			var told := 0
+			while not plain.is_over():
+				Bot.step(plain)
+				Bot.step(g)
+				var attack := false
+				for e in plain.events:
+					match e.kind:
+						"play":
+							attack = true
+							fight.attacks += 1
+							for card: int in e.cards:
+								fight.suits[Cards.suit_of(card)] = true
+								got += int(id == "allies" and card >= Cards.TAMED_BASE)
+							got += int(id == "together" and e.cards.size() > 1)
+							if fight.suits.size() == 4 and not fight.four:
+								fight.four = true
+								got += int(id == "suits")
+						"draw":
+							if id == "draw" and attack:
+								most = maxi(most, e.cards.size())
+						"recall":
+							if id == "return":
+								most = maxi(most, e.n)
+						"damage":
+							if id == "heavy":
+								most = maxi(most, e.n)
+						"weaken":
+							if e.strike == 0 and not fight.held:
+								fight.held = true
+								got += int(id == "hold")
+						"struck":
+							fight.strikes += 1
+							got += int(id == "neat" and plain.total_of(ints(e.cards)) == e.n)
+						"refresh":
+							early = early and plain.tide >= 4
+						"beaten":
+							got += int((id == "exact" and e.clean) or (id == "single" and fight.attacks == 1) or (id == "untouched" and fight.strikes == 0) or id == "beasts"
+								or (id == "red" and not fight.suits.has(0) and not fight.suits.has(2)) or (id == "calm" and early))
+							on_time += int(id == "quick" and plain.turns_total <= need)
+							fight = {"attacks": 0, "strikes": 0, "suits": {}, "held": false, "four": false}
+				told += g.events.filter(func(e: Dictionary) -> bool: return e.kind == "challenge" and e.state != 0).size()
+				var a := g.to_dict()
+				a.erase("challenge")
+				ok(a == plain.to_dict(), "%s changes nothing in game %d" % [id, from + i])
+				if dice.randf() < 0.3 and not g.is_over():
+					var before := JSON.stringify(g.to_dict())
+					var back := Game.new()
+					ok(back.from_dict(JSON.parse_string(before)) and JSON.stringify(back.to_dict()) == before, "saved and read back")
+					g = back
+			var done: bool = most >= need if id in ["draw", "return", "heavy"] else (on_time >= 4 if id == "quick" else got >= need)
+			ok((g.challenge.state == Challenge.State.DONE) == done, "%s on level %d in game %d: %s, but counted %d, %d, %d" % [id, level, from + i, g.challenge.count_text(), got, most, on_time])
+			ok(told <= 1, "decided once")
+			reached[id] = reached.get(id, 0) + int(done)
+	ok(reached.values().all(func(times: int) -> bool: return times > 0), "every one can be done: %s" % [reached])
 
 
 func test_strike_rules() -> void:

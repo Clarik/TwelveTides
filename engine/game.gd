@@ -4,6 +4,7 @@ extends RefCounted
 
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
+const Challenge := preload("res://engine/challenge.gd")
 
 enum Phase { PLAY, STRIKE, WON, LOST }
 
@@ -24,6 +25,9 @@ var jokers_used := 0
 var turns_total := 0
 var clean_total := 0
 var rng := RandomNumberGenerator.new()
+
+## A goal the player took on, or null. It watches; the rules never look at it.
+var challenge: Challenge
 
 ## What happened during the last action, for the screen to show in order.
 var events: Array[Dictionary] = []
@@ -47,6 +51,7 @@ func start(game_seed: int, level: int) -> void:
 	jokers_used = 0
 	turns_total = 0
 	clean_total = 0
+	challenge = null
 	tide = 0
 	phase = Phase.PLAY
 	events.clear()
@@ -187,6 +192,7 @@ func play(cards: Array[int]) -> bool:
 	else:
 		phase = Phase.STRIKE
 		_check_strike()
+	_tell_challenge()
 	return true
 
 
@@ -203,6 +209,7 @@ func take_strike(cards: Array[int]) -> bool:
 	_event("struck", {"n": strike_now(), "cards": cards.duplicate()})
 	phase = Phase.PLAY
 	_check_play()
+	_tell_challenge()
 	return true
 
 
@@ -221,6 +228,7 @@ func refresh() -> bool:
 		_check_strike()
 	else:
 		_check_play()
+	_tell_challenge()
 	return true
 
 
@@ -230,6 +238,20 @@ func _event(kind: String, data: Dictionary) -> void:
 	if record_events:
 		data["kind"] = kind
 		events.append(data)
+
+
+## Lets the challenge see what happened. Its news is shown before the next beast
+## rises or the game ends.
+func _tell_challenge() -> void:
+	if challenge == null or not record_events:
+		return
+	var left := order.size() - tide - (1 if phase == Phase.WON else 0)
+	if not challenge.follow(events, left):
+		return
+	var at := 0
+	while at < events.size() and not events[at].kind in ["arrive", "won", "lost"]:
+		at += 1
+	events.insert(at, {"kind": "challenge", "have": challenge.have, "state": challenge.state})
 
 
 func _shuffle(list: Array[int]) -> void:
@@ -323,6 +345,8 @@ func to_dict() -> Dictionary:
 	# 64-bit values go in as text: JSON numbers would lose digits.
 	d["rng_seed"] = str(rng.seed)
 	d["rng_state"] = str(rng.state)
+	if challenge:
+		d["challenge"] = challenge.to_dict()
 	return d
 
 
@@ -344,6 +368,7 @@ func from_dict(d: Dictionary) -> bool:
 		set(key, int(d[key]))
 	rng.seed = str(d.rng_seed).to_int()
 	rng.state = str(d.rng_state).to_int()
+	challenge = Challenge.from_dict(d.get("challenge"))
 	events.clear()
 	return true
 
