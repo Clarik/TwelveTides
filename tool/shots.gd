@@ -3,6 +3,7 @@ extends SceneTree
 ## godot --path . --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 60 -s tool/shots.gd -- size=720x1600 only=menu,play
 
 const Game := preload("res://engine/game.gd")
+const Challenge := preload("res://engine/challenge.gd")
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
 const Layout := preload("res://ui/layout.gd")
@@ -37,6 +38,8 @@ func _initialize() -> void:
 	main = load("res://ui/main.tscn").instantiate()
 	v.add_child(main)
 	await wait(1.6)
+	if want_part("goals"):
+		await goals()
 	if want_part("menu"):
 		await shot("menu")
 		main._choose_level()
@@ -135,6 +138,41 @@ func _initialize() -> void:
 	quit()
 
 
+## The challenge: its switch, the panel before a game, the bar, both endings, the list.
+func goals() -> void:
+	var store := root.get_node("Store")
+	store.challenges = true
+	store.done = {"heavy": 1, "single": 3}
+	main._choose_level()
+	await wait(0.5)
+	await shot("goal-switch")
+	main._show_goal(0, Challenge.make("together", 0))
+	await wait(1.0)
+	await shot("goal-yours")
+	main._drop_panels()
+	main._challenges()
+	await wait(0.5)
+	await shot("goal-list")
+	main._drop_panels()
+	for how: Array in [["exact", 5, "done"], ["quick", 1, "missed"]]:
+		var goal: Challenge = Challenge.make(how[0], 0)
+		goal.have = how[1]
+		goal.turns = 7
+		await position(3, [c(0, 10), c(0, 1), c(0, 9), c(2, 10), c(1, 5), c(3, 4)], -1, goal)
+		await wait(1.6)
+		await shot("goal-open-" + how[2])
+		main.table._on_card(c(0, 10) if how[2] == "done" else c(1, 5))
+		main.table._on_act()
+		for i in 600:
+			await process_frame
+			if main.table.banner.visible and main.table.banner._goal > 0:
+				break
+		await wait(0.7)
+		await shot("goal-" + how[2])
+	store.challenges = false
+	store.done = {}
+
+
 func want_part(p: String) -> bool:
 	return only.is_empty() or only.has(p)
 
@@ -156,9 +194,10 @@ func shot(name_: String) -> void:
 
 
 ## Opens the table on a made-up position.
-func position(id: int, hand: Array, health := -1) -> Game:
+func position(id: int, hand: Array, health := -1, goal: Challenge = null) -> Game:
 	var g := Game.new()
 	g.start(4, 0)
+	g.challenge = goal
 	var at := g.order.find(id)
 	g.tide = at
 	g._begin_fight()

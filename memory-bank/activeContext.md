@@ -4,7 +4,7 @@ Last update: 2026-12-25.
 
 ## Now
 
-Version 1.4.1 (code 7) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
+Version 1.5.0 (code 8) is built, for phones `build/twelve-tides.apk` and for computers `build/pc/index.html` (not in git; rebuild with `tool/build_apk.sh` and `tool/build_web.sh`).
 
 1.3.0 answers "make the game better in terms of UI and gameplay, makes no mistakes" and "I want the animation more beautiful and smooth". The rules did not change; the engine was checked again against the publisher's PDF. New:
 
@@ -33,7 +33,15 @@ The user also thought the shuffle was unfair (a hand all hearts, then all spades
 - Changing screens within 1.2 seconds left the game without music.
 - The music fade could crash the engine's sound thread (only seen in tests at thousands of frames a second).
 
-Asked on 2026-12-23 and not answered: whether to add a "Balanced hands" setting (off by default). Don't add it without a yes.
+1.5.0 answers "making a challenge to make each game different", then "if the user want to add random challenges, but makes the challenge is shown to the user and user can know which challenge they got". One of 15 goals per game, only if the player switches on "Random challenge" (New game panel or the Challenges list; off at first). It is shown before the game begins, stays in a bar above the beast's name, and is told again when done or missed, on pause and at the end. No rule looks at it. The user also asked to "make it and test faster": while working, run only what a change touches (`only=` in `test_ui.gd`, `part=` in `test_engine.gd`), then all of `test/run.sh` (about 40 s) before each commit.
+
+Offered and not answered, so don't add them without a yes:
+
+- A "Balanced hands" setting (2026-12-23), or dealing again when the first hand has no diamonds. The designers suggest the second one for more players; for solo it is a house rule and not in the rulebook.
+- Pass-around multiplayer for 2 to 4 players by the official rules (hands of 7, 6, 5; 0, 1, 2 jokers in the deck; yielding). `index.html` alone is enough for that. Playing over Wi-Fi needs one device as host.
+- A daily deal, the same shuffle for everyone on a date.
+
+The user opened the page through VS Code's Live Preview (`127.0.0.1:3000`), which reloads it whenever a file is made or deleted in the workspace. That is not a fault in the game: opened as a file it never reloaded.
 
 Earlier: 1.2.0 added the PC page and the wide layout. 1.1.0 replaced the invented symbols of 1.0.0 with a normal deck. Voyages saved by 1.0.0 still open (`from_dict` reads save version 2).
 

@@ -11,6 +11,7 @@
 - [x] 1.3.1: Continue always on the menu, plain words. Checked by closing the whole browser in the middle of an attack and opening it again (Windows Chrome and Edge, from the `wsl.localhost` address the user has). Firefox under WSL: the same page reopened and continued.
 - [x] 1.4.0: attack (gold) and defend (red) can no longer be mistaken for each other. The shuffle was checked and is fair.
 - [x] 1.4.1: edge cases (listed in `activeContext.md`). A second rule set agrees with the engine on every move, and random play (`test/test_monkey.gd`) finds no broken state.
+- [x] 1.5.0: random challenges, 15 goals sized per level, if the player wants them. 900 games are the same move for move with and without one.
 - [ ] The user has played it on their phone
 
-Ideas not asked for, so not built: daily voyage, guided first fight, undo, dragging cards.
+Ideas not asked for, so not built: guided first fight, undo, dragging cards.

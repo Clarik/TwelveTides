@@ -10,6 +10,7 @@
 - **Fade a bus, never a player.** Changing an `AudioStreamPlayer`'s volume every frame can crash the sound thread of Godot 4.8 (it frees a list the mixer may still be reading). Each piece of music has a bus of its own (`MusicA`, `MusicB`) that goes into `Music`.
 - **One screen change at a time.** `_dark(true)` raises the curtain at once, and everything that opens or leaves a table first asks `_changing()`.
 - **One browser tab plays.** All tabs share the same files and each writes all of them, so `tool/web_shell.html` keeps the newest tab's number in localStorage and older tabs step aside.
+- **A challenge only watches** (`engine/challenge.gd`). After each action `Game._tell_challenge()` shows it the events, and its news becomes one more event for the table to play back, before the next beast rises. The rules never read it. It is saved inside the game's save, and the numbers it was made with are saved too, so changing `ALL` later doesn't touch a game in progress. Its colours are blue, green and grey, never the gold and red of attacking and defending.
 - Scripts load each other with `preload`, not `class_name`, so tests run without an editor import first.
 - `ui/table.gd` turns taps into engine actions, saves, then plays `game.events` back in order as animation (`_ev_*`). It never works out rules itself.
 - `ui/main.gd` owns the menu, all pop-up panels and moving between screens. `Store` (data/store.gd) and `Sound` (audio/sound.gd) are autoloads.
