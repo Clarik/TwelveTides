@@ -9,6 +9,7 @@ const Advice := preload("res://engine/advice.gd")
 const Cards := preload("res://engine/cards.gd")
 const Beasts := preload("res://engine/beasts.gd")
 const Layout := preload("res://ui/layout.gd")
+const Challenge := preload("res://engine/challenge.gd")
 
 var checks := 0
 var failures := 0
@@ -17,6 +18,8 @@ var store: Node
 var where := ""
 ## Start looking for voyages here, to play different ones: skip=5000
 var skip := 0
+## Only this test, while working on it: only=challenges
+var only := ""
 ## The screens run in their own viewport, because a headless window has no size.
 var screen: SubViewport
 var shape := Vector2i.ZERO
@@ -29,6 +32,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("skip="):
 			skip = a.substr(5).to_int()
+		if a.begins_with("only="):
+			only = a.substr(5)
 		if a.begins_with("size="):
 			var p := a.substr(5).split("x")
 			want = Vector2i(p[0].to_int(), p[1].to_int())
@@ -62,6 +67,13 @@ func _initialize() -> void:
 	main.on_phone = want.y > want.x
 	await wait(1.5)
 	ok(absf(main.size.x / main.size.y - float(want.x) / want.y) < 0.02, "screen shape %s for %s" % [main.size, want])
+	if only != "":
+		await call(only)
+		main.queue_free()
+		await wait(0.2)
+		print("ui %dx%d, only %s: %d checks, %d failures" % [want.x, want.y, only, checks, failures])
+		quit(1 if failures > 0 or checks < 20 else 0)
+		return
 	old_records()
 	await menu_and_panels()
 	await whole_voyage(find_seed(0, true), 0, true)
@@ -72,6 +84,7 @@ func _initialize() -> void:
 	await low_deck()
 	await two_taps()
 	await music()
+	await challenges()
 	await no_saving()
 	await close_and_continue()
 	where = "slow phone"
@@ -623,9 +636,10 @@ func warnings() -> void:
 
 
 ## Opens the table on made-up cards. Every other card has been discarded.
-func deal(hand: Array, deck: Array, jokers: int, defend := false) -> Game:
+func deal(hand: Array, deck: Array, jokers: int, defend := false, goal: Challenge = null) -> Game:
 	var g := Game.new()
 	g.start(77, 0)
+	g.challenge = goal
 	g.jokers = jokers
 	g.hand.assign(hand)
 	g.deck.assign(deck)
@@ -678,6 +692,189 @@ func no_saving() -> void:
 	ok(not store.trouble and JSON.stringify(store.load_run().to_dict()) == left, "saving again as soon as it can")
 	main._to_menu()
 	await wait(1.0)
+
+
+## Does the panel on top say this?
+func says(text: String) -> bool:
+	if main.panels.is_empty():
+		return false
+	return main.panels.back().find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.is_visible_in_tree() and l.text.contains(text))
+
+
+## The bar must tell the truth, and lie clear of everything around it.
+func check_goal(g: Game) -> void:
+	var t: Control = main.table
+	var bar: Control = t.goal_bar
+	ok(bar.visible == (g.challenge != null), "the bar is there only with a challenge")
+	if g.challenge == null:
+		return
+	ok(bar.title == g.challenge.name() and bar.count == g.challenge.count_text() and bar.state == g.challenge.state, "the bar says %s, %s" % [bar.title, bar.count])
+	var r: Rect2 = bar.get_global_rect()
+	ok(Rect2(Vector2.ZERO, main.size).encloses(r) and r.size.y >= 40, "the bar is on the screen: %s" % r)
+	for other: Control in [t.track, t.tide_label, t.name_label, t.immune_row, t.meter, t.get_node("%Pause"), t.get_node("%Sort")]:
+		ok(not r.intersects(other.get_global_rect()), "the bar is clear of %s" % other.name)
+
+
+## Random challenges: offered, shown before the game, in sight all through it, and
+## kept when it is closed.
+func challenges() -> void:
+	where = "challenges"
+	store.clear_run()
+	store.challenges = false
+	store.done = {}
+	store.recent = []
+	store.last_level = 0
+	main._show_menu()
+	await press("New game")
+	await wait(0.5)
+	check_fits(main.panels.back(), "new game with the switch")
+	ok(button("Random challenge").text == "Random challenge: off", "off until the player wants it")
+	await press("Random challenge")
+	ok(store.challenges and button("Random challenge").text == "Random challenge: on", "switched on")
+	var last := ""
+	for again in 3:
+		await press("Easy")
+		await tap_on(main)   # the second half of a double tap
+		await wait(0.9)
+		ok(main.table == null and main.panels.size() == 2 and says("Your challenge"), "it is shown before the game begins")
+		ok(store.load_run() == null and store.recent.is_empty(), "and nothing has begun yet")
+		check_fits(main.panels.back(), "your challenge")
+		var mine: Array = Challenge.for_level(0).filter(func(id: String) -> bool: return says(Challenge.make(id, 0).name()) and says(Challenge.make(id, 0).how()))
+		ok(mine.size() == 1, "one challenge, with its name and how it works: %s" % [mine])
+		last = mine[0]
+		if again < 2:   # thinking better of it
+			await key(KEY_ESCAPE)
+			await wait(0.4)
+			ok(main.panels.size() == 1, "back to the levels")
+	await press("Start")
+	await wait(1.2)
+	await settle()
+	var g: Game = main.table.g
+	ok(g.challenge != null and g.challenge.id == last and store.recent == [last], "the game has the challenge that was shown")
+	check_goal(g)
+	check_table()
+
+	# Every challenge fits the bar, at its longest
+	var bar: Control = main.table.goal_bar
+	for id: String in Challenge.ALL:
+		for level in 3:
+			bar.show_goal(Challenge.make(id, level))
+			ok(bar.font_size() >= 21, "%s is readable: size %d" % [bar.title, bar.font_size()])
+	bar.show_goal(g.challenge)
+
+	# Reading it again, from the bar and from the pause panel
+	await tap_on(bar)
+	await wait(0.4)
+	ok(says(g.challenge.name()) and says(g.challenge.how()), "a tap on the bar explains it")
+	check_fits(main.panels.back(), "about the challenge")
+	await press("Keep playing")
+	await wait(0.4)
+	main._pause()
+	await wait(0.4)
+	ok(says(g.challenge.name()), "the pause panel has it")
+	check_fits(main.panels.back(), "paused with a challenge")
+	await press("Main menu")
+	await wait(1.4)
+	ok(JSON.stringify(store.load_run().to_dict()) == JSON.stringify(g.to_dict()), "saved with the game")
+	await press("Continue")
+	await wait(1.2)
+	await settle()
+	ok(main.table.g.challenge.id == last, "continued with the same challenge")
+	check_goal(main.table.g)
+
+	# Moving on, done, missed
+	g = await deal([10, 10 + 96, 9, 10 + 64, 5 + 32], [5, 6, 7], 2, false, Challenge.make("beasts", 1))
+	check_goal(g)
+	await tap_on(main.table.views[10])
+	await tap_on(main.table.act)
+	await settle()
+	ok(g.challenge.have == 1 and main.table.goal_bar.count == "1 of 7", "one beast beaten: %s" % main.table.goal_bar.count)
+	check_goal(g)
+	ok(store.done.is_empty(), "not done yet")
+	g = await deal([10, 1, 9, 10 + 64, 5 + 32], [5, 6, 7], 2, false, Challenge.make("heavy", 0))
+	for c in [10, 1]:
+		await tap_on(main.table.views[c])
+	await tap_on(main.table.act)
+	ok(store.done == {"heavy": 1}, "counted as soon as it is done")
+	var told := false
+	for i in 900:
+		await process_frame
+		told = told or (main.table.banner.visible and main.table.banner._word == "Challenge done!" and main.table.banner._line == g.challenge.name())
+		if not main.table.busy:
+			break
+	ok(told, "and announced")
+	await wait(0.6)
+	check_goal(g)
+	ok(main.table.goal_bar.count == "Done" and main.table.goal_bar.state == Challenge.State.DONE, "the bar is ticked")
+	g = await deal([10, 1, 9, 10 + 64, 5 + 32], [5, 6, 7, 8, 9 + 32], 2, false, Challenge.make("calm", 0))
+	await tap_on(main.table.joker)
+	await wait(0.5)
+	await tap_on(main.table.joker)
+	told = false
+	for i in 900:
+		await process_frame
+		told = told or (main.table.banner.visible and main.table.banner._word == "Challenge missed")
+		if not main.table.busy:
+			break
+	ok(told and g.challenge.state == Challenge.State.MISSED and not g.is_over(), "missed, and the game goes on")
+	await wait(0.6)
+	check_goal(g)
+	check_table()
+	ok(store.done == {"heavy": 1}, "and not counted")
+
+	# The end of a game says how it went
+	for how: Array in [["heavy", 0, "Not done this time."], ["exact", 2, "Not done this time: 2 of 6."], ["single", -1, "Challenge done!"]]:
+		var goal: Challenge = Challenge.make(how[0], 0)
+		goal.have = goal.goal if how[1] < 0 else how[1]
+		goal.state = Challenge.State.DONE if how[1] < 0 else Challenge.State.OPEN
+		g = await deal([3, 34], [], 0, false, goal)
+		await tap_on(main.table.views[3])
+		await tap_on(main.table.act)
+		for i in 900:
+			await process_frame
+			if not main.panels.is_empty():
+				break
+		await wait(0.8)
+		ok(g.is_over() and says(goal.name()) and says(how[2]), "the result says: %s" % how[2])
+		check_fits(main.panels.back(), "result with a challenge")
+	await press("Play again")
+	await wait(0.9)
+	ok(says("Your challenge"), "playing again brings another")
+	await press("Play without it")
+	await wait(1.2)
+	await settle()
+	ok(main.table.g.challenge == null and store.recent == [last], "or none, if the player prefers")
+	check_goal(main.table.g)
+	check_table()
+	main._to_menu()
+	await wait(1.4)
+
+	# The list
+	ok(main.get_node("%Challenges").text == "Challenges: 1 of 15 done", "the menu counts them: %s" % main.get_node("%Challenges").text)
+	check_fits(main.get_node("Menu"), "menu")
+	await press("Challenges")
+	await wait(0.4)
+	check_fits(main.panels.back(), "list of challenges")
+	for id: String in Challenge.ALL:
+		ok(says(Challenge.make(id, 0).name()), "lists %s" % id)
+	var stars: Array = main.panels.back().find_children("*", "Control", true, false).filter(func(c: Control) -> bool: return c.get_script() == load("res://ui/goal_star.gd"))
+	ok(stars.size() == 15 and stars.filter(func(s: Control) -> bool: return s.state == Challenge.State.DONE).size() == 1, "one star ticked of %d" % stars.size())
+	await press("Random challenge")
+	ok(not store.challenges, "it can be switched off here too")
+	await press("Close")
+	await wait(0.4)
+	store.load_settings()
+	ok(store.done == {"heavy": 1} and store.recent == [last] and not store.challenges, "all of it is kept: %s %s" % [store.done, store.recent])
+	await press("New game")
+	await wait(0.5)
+	await press("Easy")
+	await wait(1.2)
+	await settle()
+	ok(main.table.g.challenge == null, "switched off, a game starts as it always did")
+	main._to_menu()
+	await wait(1.0)
+	store.clear_run()
+	main._show_menu()
 
 
 ## Leaving a screen before its music has finished fading in.

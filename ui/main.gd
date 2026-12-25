@@ -11,6 +11,8 @@ const Icon := preload("res://ui/icon.gd")
 const CardRow := preload("res://ui/card_row.gd")
 const Track := preload("res://ui/track.gd")
 const Layout := preload("res://ui/layout.gd")
+const Challenge := preload("res://engine/challenge.gd")
+const Star := preload("res://ui/goal_star.gd")
 const TableScene := preload("res://ui/table.tscn")
 
 var on_phone := OS.has_feature("mobile")
@@ -43,6 +45,7 @@ func _ready() -> void:
 	theme = Look.make()
 	_wire(continue_button, _continue)
 	_wire(new_button, _choose_level)
+	_wire(%Challenges, _challenges)
 	_wire(%Help, _help)
 	_wire(%Settings, _settings)
 	for b: Button in %Buttons.get_children():
@@ -161,6 +164,7 @@ func _show_menu() -> void:
 	# Only one solid button at a time: the likeliest next step.
 	continue_button.theme_type_variation = &"MainButton" if run else &""
 	new_button.theme_type_variation = &"" if run else &"MainButton"
+	%Challenges.text = "Challenges" if Store.done.is_empty() else "Challenges: %d of %d done" % [Store.done.size(), Challenge.ALL.size()]
 	Sound.music("menu")
 
 
@@ -236,13 +240,26 @@ func _continue() -> void:
 		_show_menu()
 
 
-func _start(level: int) -> void:
+## A new game on this level. With random challenges on, it first shows which one came up.
+func _choose(level: int) -> void:
+	if _changing():
+		return
+	if Store.challenges:
+		_show_goal(level, Challenge.make(Challenge.pick(level, Store.recent, randi()), level))
+	else:
+		_start(level)
+
+
+func _start(level: int, goal: Challenge = null) -> void:
 	if _changing():
 		return
 	Store.last_level = level
 	Store.save_settings()
 	var g := Game.new()
 	g.start(randi() ^ (int(Time.get_unix_time_from_system()) << 20), level)
+	if goal:
+		g.challenge = goal
+		Store.challenge_begun(goal.id)
 	Store.save_run(g)
 	_open_table(g, true)
 
@@ -404,13 +421,91 @@ func _choose_level() -> void:
 	var run := Store.load_run()
 	if run:
 		_center(_text(col, "This replaces your saved game (%s)." % _where(run)))
+	_toggle(col, "Random challenge", Store.challenges, func(on: bool) -> void: Store.challenges = on)
+	_center(_text(col, "One extra goal. The rules stay the same.", false, 24))
 	var about := ["2 jokers", "1 joker", "No jokers"]
 	for level in 3:
 		var n := level
-		_button(col, "%s: %s" % [Beasts.DIFFICULTY_NAMES[level], about[level]], func() -> void: _start(n), level == Store.last_level)
+		_button(col, "%s: %s" % [Beasts.DIFFICULTY_NAMES[level], about[level]], func() -> void: _choose(n), level == Store.last_level)
 		if Store.voyages[level] > 0:
 			_center(_text(col, _record(level), false, 24))
 	_center(_text(col, "A joker swaps your whole hand for 8 new cards.", false, 26))
+
+
+## The challenge that came up, before the game begins.
+func _show_goal(level: int, goal: Challenge) -> void:
+	var col := open_panel("Your challenge")
+	var star := Star.new(Challenge.State.OPEN, 150)
+	star.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(star)
+	star.offset_transform_enabled = true
+	var tw := star.create_tween().set_parallel()
+	tw.tween_property(star, "offset_transform_scale", Vector2.ONE, 0.7).from(Vector2.ONE * 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(star, "offset_transform_rotation", 0.0, 0.8).from(-1.9).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	Sound.play("lamp")
+	_center(_text(col, goal.name(), true, 42))
+	_center(_text(col, goal.how()))
+	_button(col, "Start", func() -> void: _start(level, goal), true)
+	_button(col, "Play without it", func() -> void: _start(level))
+	_center(_text(col, "You'll see it above the beast's name the whole game. Missing it doesn't end the game.", false, 26))
+	_guard(panels.back())   # so a double tap on the level doesn't start it unread
+
+
+## The star, the challenge, and a line about it.
+func _goal_row(col: Container, goal: Challenge, line: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.add_child(Star.new(goal.state, 64))
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.add_theme_constant_override("separation", 2)
+	row.add_child(words)
+	_text(words, goal.name(), true, 30)
+	_text(words, line, false, 26)
+	col.add_child(row)
+
+
+func _goal_so_far(goal: Challenge) -> String:
+	match goal.state:
+		Challenge.State.DONE:
+			return "Done!"
+		Challenge.State.MISSED:
+			return "Missed. The game goes on as usual."
+	return "Not done yet." if goal.goal == 1 else "%s so far." % goal.count_text()
+
+
+## Every challenge there is, and which ones have been done.
+func _challenges() -> void:
+	var outer := open_panel("Challenges", true, 900)
+	_toggle(outer, "Random challenge", Store.challenges, func(on: bool) -> void: Store.challenges = on)
+	var level: int = Store.last_level
+	_center(_text(outer, "%d of %d done. With this on, each new game gets one at random. The numbers depend on the level; these are for %s." % [Store.done.size(), Challenge.ALL.size(), Beasts.DIFFICULTY_NAMES[level]], false, 26))
+	var col := _scroll(outer, 560)
+	for id: String in Challenge.ALL:
+		var goal: Challenge = Challenge.make(id, level)
+		var times: int = Store.done.get(id, 0)
+		if times > 0:
+			goal.state = Challenge.State.DONE
+		var line := goal.how()
+		if Challenge.ALL[id].n[Beasts.HARD] == 0:
+			line += " Not on Hard."
+		if times > 0:
+			line += " Done %s." % ("once" if times == 1 else "%d times" % times)
+		_goal_row(col, goal, line)
+	_button(outer, "Close", close_panel, true)
+
+
+## A column that scrolls, `others` high enough to leave room for the rest of the panel.
+func _scroll(outer: Container, others: float) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y = minf(size.y - others, 900)
+	outer.add_child(scroll)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 16)
+	scroll.add_child(col)
+	return col
 
 
 func _record(level: int) -> String:
@@ -425,6 +520,8 @@ func _pause() -> void:
 	if not panels.is_empty():
 		return
 	var col := open_panel("Paused")
+	if table.g and table.g.challenge:
+		_goal_row(col, table.g.challenge, _goal_so_far(table.g.challenge))
 	_button(col, "Keep playing", close_panel, true)
 	_button(col, "How to play", _help)
 	_button(col, "Settings", _settings)
@@ -447,6 +544,12 @@ func _look(which: String) -> void:
 	if not panels.is_empty():
 		return
 	var g: Game = table.g
+	if which == "goal":
+		var about := open_panel("Your challenge")
+		_goal_row(about, g.challenge, _goal_so_far(g.challenge))
+		_center(_text(about, g.challenge.how()))
+		_button(about, "Keep playing", close_panel, true)
+		return
 	var deck := which == "deck"
 	var cards: Array[int] = Advice.left_in_deck(g) if deck else Advice.by_suit(g.discard)
 	var col := open_panel("The deck" if deck else "Discard pile")
@@ -522,14 +625,7 @@ func _toggle(col: Container, title: String, value: bool, changed: Callable) -> v
 
 func _help() -> void:
 	var outer := open_panel("How to play", true, 900)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size.y = minf(size.y - 420, 900)
-	outer.add_child(scroll)
-	var col := VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 16)
-	scroll.add_child(col)
+	var col := _scroll(outer, 420)
 	_text(col, "You play with a normal deck of cards. The face cards are twelve beasts that rise from the sea, one at a time: first the jacks, then the queens, then the kings. Beat them all. Your hand is both your weapon and your shield.")
 	_text(col, "Attack: the gold screen", true, 34)
 	_text(col, "Attack with a card. Its number is the damage, and its suit adds a power worth the same number. An ace counts as 1.")
@@ -554,6 +650,8 @@ func _help() -> void:
 	_text(col, "Bring a beast to exactly 0 and it goes on top of your deck. Go past 0 and it goes to the discard pile. Cards you played stay on the table until the beast is beaten, then they are discarded.")
 	_text(col, "Jokers", true, 34)
 	_text(col, "A joker discards your hand and draws 8 new cards. Use it before you attack or before you take a strike.")
+	_text(col, "Challenges", true, 34)
+	_text(col, "Switch on Random challenge when you start a new game to get an extra goal, different each time. It stays above the beast's name with your progress, and you can %s it to read it again. It changes no rules, and missing it doesn't end the game." % ("tap" if on_phone else "click"))
 	_text(col, "Good to know", true, 34)
 	_text(col, "The deck is never reshuffled on its own, so save some diamonds and hearts. If you have no cards to play and no jokers, the game ends.")
 	_text(col, "%s the deck or the discard pile to look through it. %s anywhere during an animation to speed it up." % (["Tap", "Tap"] if on_phone else ["Click", "Click"]))
@@ -588,9 +686,12 @@ func _result(g: Game) -> void:
 	trail.show_game(g)
 	col.add_child(trail)
 	_center(_text(col, line, false, 30))
+	if g.challenge:
+		var done: bool = g.challenge.state == Challenge.State.DONE
+		_goal_row(col, g.challenge, "Challenge done!" if done else ("Not done this time." if g.challenge.have == 0 else "Not done this time: %d of %d." % [g.challenge.have, g.challenge.goal]))
 	if Store.new_best and not won:
 		_center(_text(col, "Your best yet on %s!" % level, true, 30)).add_theme_color_override("font_color", Palette.GOLD)
 	_center(_text(col, "Turns taken: %d\nExact finishes: %d\n%s: %s" % [g.turns_total, g.clean_total, level, _record(g.difficulty)]))
 	var lvl := g.difficulty
-	_button(col, "Play again", func() -> void: _start(lvl), true)
+	_button(col, "Play again", func() -> void: _choose(lvl), true)
 	_button(col, "Main menu", _to_menu)

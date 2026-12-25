@@ -8,6 +8,7 @@ const Game := preload("res://engine/game.gd")
 const Cards := preload("res://engine/cards.gd")
 const Bot := preload("res://engine/bot.gd")
 const Layout := preload("res://ui/layout.gd")
+const Challenge := preload("res://engine/challenge.gd")
 const SHAPES: Array[Vector2i] = [Vector2i(720, 1280), Vector2i(1080, 2400), Vector2i(1366, 650), Vector2i(1920, 950), Vector2i(800, 1280), Vector2i(500, 480), Vector2i(2560, 700)]
 const KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_KP_1, KEY_ENTER, KEY_SPACE, KEY_J, KEY_S, KEY_ESCAPE, KEY_F5]
 
@@ -42,6 +43,7 @@ func _initialize() -> void:
 	store.folder = "user://monkey-%d/" % dice.seed
 	DirAccess.make_dir_recursive_absolute(store.folder)
 	store.clear_run()
+	store.challenges = true   # it may well switch them off
 	main = load("res://ui/main.tscn").instantiate()
 	screen.add_child(main)
 	await frames(30)
@@ -54,7 +56,7 @@ func _initialize() -> void:
 		if steps % 12 == 0:
 			await rest()
 	await rest()
-	for what: String in ["game", "defend", "panel", "over", "resized while busy", "left while busy", "reopened", "won", "low deck"]:
+	for what: String in ["game", "defend", "panel", "over", "resized while busy", "left while busy", "reopened", "won", "low deck", "challenge"]:
 		ok(met.has(what), "the monkey never met: %s" % what)
 	for p in root.get_node("Sound").get_children():
 		p.stop()
@@ -73,6 +75,8 @@ func _play_ahead() -> void:
 			break
 		var g := Game.new()
 		g.start(dice.randi(), i % 3)
+		if i % 4 > 0:
+			g.challenge = Challenge.make(Challenge.pick(i % 3, [], dice.randi()), i % 3)
 		var before: Array[Dictionary] = []
 		while not g.is_over():
 			before.append(g.to_dict())
@@ -258,6 +262,10 @@ func rest() -> void:
 		met["defend"] = true
 	ok(t.flag.defending == defend and is_equal_approx(t.shelf.heat, float(defend)), "the right phase is shown")
 	ok(t.views.size() == g.hand.size() and g.hand.all(func(c: int) -> bool: return t.views.has(c)), "the hand is on the screen")
+	var goal: Challenge = g.challenge
+	ok(t.goal_bar.visible == (goal != null) and (goal == null or (t.goal_bar.title == goal.name() and t.goal_bar.count == goal.count_text() and t.goal_bar.state == goal.state)), "the bar shows the challenge")
+	if goal:
+		met["challenge"] = true
 	ok(t.chosen.all(func(c: int) -> bool: return g.hand.has(c)), "only cards in hand are chosen")
 	ok(t.piles.deck == g.deck.size() and t.piles.discard == g.discard.size() and t.piles.played.size() == g.in_play.size(), "the piles are counted right")
 	ok(roundi(t.meter.health) == g.health and t.meter.strike == g.strike_now(), "the bars are right")

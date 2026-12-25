@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://ui/table.gd" id="1"]
 [ext_resource type="Script" path="res://ui/backdrop.gd" id="2"]
@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://ui/shelf.gd" id="9"]
 [ext_resource type="Script" path="res://ui/phase_bar.gd" id="10"]
 [ext_resource type="Script" path="res://ui/banner.gd" id="11"]
+[ext_resource type="Script" path="res://ui/goal_bar.gd" id="12"]
 
 [node name="Table" type="Control"]
 layout_mode = 3
@@ -115,6 +116,13 @@ custom_minimum_size = Vector2(120, 76)
 layout_mode = 2
 focus_mode = 3
 text = "Sort"
+
+[node name="Goal" type="Control" parent="Safe/Rows"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+script = ExtResource("12")
 
 [node name="Who" type="BoxContainer" parent="Safe/Rows"]
 unique_name_in_owner = true

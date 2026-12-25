@@ -4,7 +4,7 @@ extends Control
 
 signal pause_wanted
 signal finished(game: RefCounted)
-## The player wants to look through the "deck" or the "discard".
+## The player wants to look through the "deck" or the "discard", or read the "goal".
 signal look_wanted(which: String)
 
 const Game := preload("res://engine/game.gd")
@@ -17,6 +17,7 @@ const Icon := preload("res://ui/icon.gd")
 const Layout := preload("res://ui/layout.gd")
 const Look := preload("res://ui/theme.gd")
 const Mark := preload("res://ui/phase_mark.gd")
+const Challenge := preload("res://engine/challenge.gd")
 
 const EDGE := 40.0   # how far the scenery reaches past the screen, for shaking
 const HURRY := 4.0   # how fast things go after a tap during an animation
@@ -46,6 +47,7 @@ var _stale := false  # the size changed during an animation
 @onready var safe: MarginContainer = $Safe
 @onready var tide_label: Label = %Tide
 @onready var track: Control = %Track
+@onready var goal_bar: Control = %Goal
 @onready var name_label: Label = %Name
 @onready var immune_row: HBoxContainer = %ImmuneRow
 @onready var immune_icon: Control = %ImmuneIcon
@@ -72,7 +74,8 @@ func _ready() -> void:
 	act.pressed.connect(_on_act)
 	joker.pressed.connect(_on_joker)
 	%Sort.pressed.connect(_on_sort)
-	piles.looked.connect(_on_pile)
+	piles.looked.connect(_on_look)
+	goal_bar.pressed.connect(_on_look.bind("goal"))
 	# A button that is switched off still notices a tap meant to hurry things along.
 	for b: Button in [act, joker]:
 		b.gui_input.connect(_gui_input)
@@ -141,6 +144,9 @@ func _margins() -> void:
 	safe.add_theme_constant_override("margin_bottom", int(18 + _insets.w))
 	hand_area.custom_minimum_size.y = 224 if _wide() else 312
 	flag.custom_minimum_size.y = 52 if _wide() else 58
+	goal_bar.custom_minimum_size.y = 42 if _wide() else 46
+	# Closer together with the challenge there, so the beast keeps its room
+	$Safe/Rows.add_theme_constant_override("separation", 5 if goal_bar.visible else 8)
 	# On one line where there is width to spare but no height
 	%Who.vertical = not _wide()
 	%Who.add_theme_constant_override("separation", 36 if _wide() else 8)
@@ -155,6 +161,8 @@ func _on_resized() -> void:
 func begin(game: Game, fresh: bool) -> void:
 	g = game
 	busy = true
+	goal_bar.show_goal(g.challenge)
+	_margins()
 	_paint_phase(g.phase == Game.Phase.STRIKE, 0)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -482,7 +490,7 @@ func key(event: InputEventKey) -> bool:
 	return true
 
 
-func _on_pile(which: String) -> void:
+func _on_look(which: String) -> void:
 	if busy:
 		hurry()
 	else:
@@ -579,6 +587,9 @@ func _committed() -> void:
 	Store.save_run(g)
 	if g.is_over():
 		Store.record(g)
+	for e in g.events:
+		if e.kind == "challenge" and e.state == Challenge.State.DONE:
+			Store.challenge_done(g.challenge.id)
 	var label := act.text
 	var note: String = flag.note
 	var cover: float = flag.cover
@@ -609,6 +620,7 @@ func _show(list: Array) -> void:
 			"refresh": await _ev_refresh(e)
 			"beaten": await _ev_beaten(e)
 			"arrive": await _ev_arrive()
+			"challenge": await _ev_challenge(e)
 			"won": await _ev_won()
 			"lost": await _ev_lost()
 	busy = false
@@ -622,6 +634,7 @@ func _after() -> void:
 		_stale = false
 		_relayout()
 	_count_piles()
+	goal_bar.show_goal(g.challenge)
 	if g.is_over():
 		finished.emit(g)
 		return
@@ -956,6 +969,29 @@ func _ev_arrive() -> void:
 	await _wait(0.3)
 	fx.drops(_waterline(), Palette.FOAM, 30, 760)
 	await _wait(0.8)
+
+
+## The challenge has moved on, or has been decided.
+func _ev_challenge(e: Dictionary) -> void:
+	goal_bar.turn(g.challenge, e.have, e.state, _d(0.4))
+	var star := _at(goal_bar, goal_bar.star_at())
+	var middle: float = _at(space, space.size / 2).y
+	match int(e.state):
+		Challenge.State.OPEN:
+			Sound.play("bell", 1.5)
+			fx.sparks(star, Palette.ACCENT[2], 10, 420)
+			await _wait(0.5)
+		Challenge.State.DONE:
+			Sound.play("tame")
+			fx.edges(Color(Palette.ACCENT[3], 0.35), 1.2)
+			fx.sparks(star, Palette.ACCENT[3], 22, 640)
+			fx.motes(Vector2(size.x / 2, middle), Vector2(size.x * 0.3, 60), star, Palette.ACCENT[3], 30, 1.1)
+			banner.tell_goal(e.state, g.challenge.name(), middle, _d(1.8))
+			await _wait(1.8)
+		Challenge.State.MISSED:
+			Sound.play("anchor", 0.8)
+			banner.tell_goal(e.state, "The game goes on as usual.", middle, _d(1.5))
+			await _wait(1.5)
 
 
 func _ev_won() -> void:

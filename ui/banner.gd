@@ -1,13 +1,17 @@
 extends Control
-## Sweeps across the screen when the phase changes. It never blocks a tap.
+## Sweeps across the screen when the phase changes, or the challenge is decided.
+## It never blocks a tap.
 
 const Palette := preload("res://ui/palette.gd")
 const Mark := preload("res://ui/phase_mark.gd")
+const Star := preload("res://ui/goal_star.gd")
 const TITLE: Font = preload("res://assets/fonts/IMFellEnglishSC.ttf")
 const BODY: Font = preload("res://assets/fonts/IBMPlexSans-Medium.ttf")
 
 var at := 0.0          # the height of its middle
 var _defend := false
+var _goal := 0        # the challenge's state, if this is about the challenge
+var _word := ""
 var _line := ""
 var _open := 0.0:      # how far it has opened
 	set(v):
@@ -18,9 +22,21 @@ var _tw: Tween
 
 
 func announce(defend: bool, line: String, y: float, sec: float) -> void:
+	_defend = defend
+	_goal = 0
+	_sweep("Defend!" if defend else "Attack!", line, y, sec)
+
+
+## The challenge was done, or can't be done any more.
+func tell_goal(state: int, line: String, y: float, sec: float) -> void:
+	_goal = state
+	_sweep("Challenge done!" if state == Star.Challenge.State.DONE else "Challenge missed", line, y, sec)
+
+
+func _sweep(word: String, line: String, y: float, sec: float) -> void:
 	if _tw and _tw.is_valid():
 		_tw.kill()
-	_defend = defend
+	_word = word
 	_line = line
 	at = y
 	modulate.a = 1
@@ -51,17 +67,27 @@ func _draw() -> void:
 		return
 	var main := Palette.BLOCK if _defend else Palette.GOLD
 	var ink := Palette.PAPER if _defend else Palette.INK
+	if _goal > 0:
+		main = [Palette.ACCENT[3], Palette.SEA][_goal - 1]
+		ink = [Palette.INK, Palette.PAPER][_goal - 1]
 	draw_rect(Rect2(0, at - tall / 2, size.x, tall), Color(main, 0.95))
 	for side: float in [-1.0, 1.0]:
 		draw_rect(Rect2(0, at + side * (tall / 2 + 7) - 1.5, size.x, 3), Color(main, 0.8))
 	if _open < 0.4:
 		return
-	var word := "Defend!" if _defend else "Attack!"
 	var fs := 78
-	var w := TITLE.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w := TITLE.get_string_size(_word, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if w > size.x - 150:
+		fs = int(fs * (size.x - 150) / w)
+		w = TITLE.get_string_size(_word, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var x := size.x / 2 + _x * size.x * 0.5
 	var fade := Color(ink, clampf((_open - 0.4) / 0.4, 0, 1))
-	Mark.paint(self, _defend, Vector2(x - w / 2 - 32, at - 14), 36, fade)
-	draw_string(TITLE, Vector2(x - w / 2 + 34, at + 10), word, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fade)
+	var sign_at := Vector2(x - w / 2 - 32, at - 14)
+	if _goal > 0:
+		draw_circle(sign_at, 34, Color(Palette.NIGHT, 0.85 * fade.a), true, -1, true)
+		Star.paint(self, sign_at, 26, _goal)
+	else:
+		Mark.paint(self, _defend, sign_at, 36, fade)
+	draw_string(TITLE, Vector2(x - w / 2 + 34, at + 10), _word, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fade)
 	var lw := BODY.get_string_size(_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
 	draw_string(BODY, Vector2(size.x / 2 - _x * size.x * 0.3 - lw / 2, at + 50), _line, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, fade)
